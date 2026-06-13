@@ -1,0 +1,164 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  user
+  admin
+}
+
+enum ApplicationStatus {
+  TAILORED
+  APPLIED
+  SCREENING
+  HR_CALL
+  TECHNICAL
+  FINAL
+  OFFER
+  REJECTED
+  GHOSTED
+  WITHDRAWN
+}
+
+enum InterviewRoundType {
+  SCREENING
+  HR
+  TECHNICAL
+  FINAL
+  OTHER
+}
+
+enum InterviewOutcome {
+  PENDING
+  PASSED
+  FAILED
+  CANCELLED
+}
+
+model AppSecret {
+  key       String   @id
+  value     String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model User {
+  id                 String               @id @default(cuid())
+  email              String               @unique
+  passwordHash       String
+  displayName        String?
+  role               UserRole             @default(user)
+  createdAt          DateTime             @default(now())
+  updatedAt          DateTime             @updatedAt
+  refreshTokens      RefreshToken[]
+  extensionApiTokens ExtensionApiToken[]
+  resumeEvents       TailoredResumeEvent[]
+  savedFilters       SavedFilter[]
+}
+
+model RefreshToken {
+  id        String   @id @default(cuid())
+  tokenHash String   @unique
+  userId    String
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model ExtensionApiToken {
+  id          String    @id @default(cuid())
+  name        String
+  tokenHash   String    @unique
+  tokenPrefix String
+  userId      String
+  lastUsedAt  DateTime?
+  revokedAt   DateTime?
+  createdAt   DateTime  @default(now())
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([tokenPrefix])
+}
+
+model TailoredResumeEvent {
+  id                   String   @id @default(cuid())
+  userId               String
+  jobUrl               String   @default("")
+  jobDescription       String   @default("")
+  companyName          String   @default("")
+  jobTitle             String   @default("")
+  recruiterPhone       String   @default("")
+  recruiterName        String?
+  recruiterEmail       String?
+  status               ApplicationStatus @default(TAILORED)
+  appliedAt            DateTime?
+  statusUpdatedAt      DateTime?
+  notes                String?  @db.Text
+  resumeFilename       String
+  downloadId           String?
+  sourceEvent          String
+  extractedCompanyName String   @default("")
+  extractedJobTitle    String   @default("")
+  keywords             String[] @default([])
+  fromCache            Boolean  @default(false)
+  skippedDownload      Boolean  @default(false)
+  resumeFile           Bytes?
+  resumeMimeType       String?
+  resumeFileSize       Int?
+  resumeStoredAt       DateTime?
+  resumeJson           Json?
+  screenshot           Bytes?
+  screenshotMime       String?
+  screenshotSize       Int?
+  resumeScreenshot     Bytes?
+  resumeScreenshotMime String?
+  resumeScreenshotSize Int?
+  idempotencyKey       String
+  occurredAt           DateTime @default(now())
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+  user                 User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  interviewRounds      InterviewRound[]
+
+  @@unique([userId, idempotencyKey])
+  @@index([userId, createdAt])
+  @@index([userId, status])
+  @@index([companyName])
+  @@index([jobTitle])
+  @@index([recruiterPhone])
+}
+
+model InterviewRound {
+  id          String              @id @default(cuid())
+  eventId     String
+  roundType   InterviewRoundType
+  scheduledAt DateTime?
+  outcome     InterviewOutcome    @default(PENDING)
+  notes       String?             @db.Text
+  createdAt   DateTime            @default(now())
+  updatedAt   DateTime            @updatedAt
+  event       TailoredResumeEvent @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@index([eventId])
+}
+
+model SavedFilter {
+  id        String   @id @default(cuid())
+  userId    String
+  name      String
+  filters   Json
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
