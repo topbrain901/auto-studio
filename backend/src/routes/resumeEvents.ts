@@ -1,5 +1,5 @@
 import { Router } from "express";
-import type { Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 import {
   applicationSubmittedSchema,
   interviewRoundSchema,
@@ -18,6 +18,15 @@ import { prisma } from "../db.js";
 import { requireAuth, requireExtensionAuth } from "../auth/middleware.js";
 import { buildResumeDocx } from "../utils/docxWriter.js";
 import { resumeEventDtoSelect, toResumeEventDto } from "../utils/resumeEvent.js";
+import {
+  buildTermMatchSql,
+  buildWhereWithSearchIds,
+  companySearchBlobSql,
+  documentSearchBlobSql,
+  splitSearchTerms,
+  titleSearchBlobSql,
+  type ResumeEventSearchIds,
+} from "../utils/resumeEventSearch.js";
 
 const RESUME_DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 const MAX_RESUME_FILE_BYTES = 6 * 1024 * 1024;
@@ -35,64 +44,48 @@ function statusRank(status: ApplicationStatus) {
   return APPLICATION_STATUSES.indexOf(status);
 }
 
-function normalizeDigits(value: string) {
-  return value.replace(/\D/g, "");
+async function findSearchIds(
+  userId: string,
+  terms: string[],
+  blobSql: ReturnType<typeof documentSearchBlobSql>,
+  includePhone = false,
+): Promise<string[]> {
+  const termSql = terms
+    .map((term) => buildTermMatchSql(term, blobSql, includePhone))
+    .filter((clause): clause is NonNullable<typeof clause> => clause != null);
+  if (!termSql.length) return [];
+
+  const rows = await prisma.$queryRaw<Array<{ id: string }>>`
+    SELECT id FROM "TailoredResumeEvent"
+    WHERE "userId" = ${userId}
+      AND ${Prisma.join(termSql, " AND ")}
+  `;
+  return rows.map((row) => row.id);
 }
 
-function textContains(value: string | undefined): Prisma.StringFilter | undefined {
-  const trimmed = value?.trim();
-  return trimmed ? { contains: trimmed, mode: "insensitive" } : undefined;
-}
-
-function buildWhere(
+async function resolveResumeEventSearchIds(
   userId: string,
   query: ReturnType<typeof resumeEventQuerySchema.parse>,
-  phoneMatchIds: string[] = [],
-): Prisma.TailoredResumeEventWhereInput {
-  const where: Prisma.TailoredResumeEventWhereInput = { userId };
-  const and: Prisma.TailoredResumeEventWhereInput[] = [];
+): Promise<ResumeEventSearchIds> {
+  const qTerms = splitSearchTerms(query.q);
+  const companyTerms = splitSearchTerms(query.company);
+  const titleTerms = splitSearchTerms(query.title);
+  const keywordTerms = splitSearchTerms(query.keyword);
 
-  if (query.q?.trim()) {
-    const q = query.q.trim();
-    const or: Prisma.TailoredResumeEventWhereInput[] = [
-      { companyName: { contains: q, mode: "insensitive" } },
-      { jobTitle: { contains: q, mode: "insensitive" } },
-      { jobDescription: { contains: q, mode: "insensitive" } },
-      { recruiterPhone: { contains: q, mode: "insensitive" } },
-      { recruiterName: { contains: q, mode: "insensitive" } },
-      { recruiterEmail: { contains: q, mode: "insensitive" } },
-      { resumeFilename: { contains: q, mode: "insensitive" } },
-      { extractedCompanyName: { contains: q, mode: "insensitive" } },
-      { extractedJobTitle: { contains: q, mode: "insensitive" } },
-      { keywords: { has: q } },
-    ];
-    if (phoneMatchIds.length) or.push({ id: { in: phoneMatchIds } });
-    and.push({ OR: or });
-  }
+  const [q, company, title, keyword] = await Promise.all([
+    qTerms.length ? findSearchIds(userId, qTerms, documentSearchBlobSql(), true) : null,
+    companyTerms.length ? findSearchIds(userId, companyTerms, companySearchBlobSql()) : null,
+    titleTerms.length ? findSearchIds(userId, titleTerms, titleSearchBlobSql()) : null,
+    keywordTerms.length
+      ? findSearchIds(
+          userId,
+          keywordTerms,
+          Prisma.sql`regexp_replace(lower(coalesce(array_to_string(keywords, ' '), '')), '[^a-z0-9]+', '', 'g')`,
+        )
+      : null,
+  ]);
 
-  if (query.status) and.push({ status: query.status });
-
-  const company = textContains(query.company);
-  if (company) and.push({ companyName: company });
-
-  const title = textContains(query.title);
-  if (title) and.push({ jobTitle: title });
-
-  if (query.keyword?.trim()) and.push({ keywords: { has: query.keyword.trim() } });
-  if (query.hasPhone === true) and.push({ recruiterPhone: { not: "" } });
-  if (query.hasPhone === false) and.push({ recruiterPhone: "" });
-
-  if (query.dateFrom || query.dateTo) {
-    and.push({
-      createdAt: {
-        gte: query.dateFrom ? new Date(query.dateFrom) : undefined,
-        lte: query.dateTo ? new Date(query.dateTo) : undefined,
-      },
-    });
-  }
-
-  if (and.length) where.AND = and;
-  return where;
+  return { q, company, title, keyword };
 }
 
 function orderBy(sort: string): Prisma.TailoredResumeEventOrderByWithRelationInput {
@@ -392,23 +385,11 @@ resumeEventsRouter.get("/resume-events/:id/download", requireAuth, async (req, r
   }
 });
 
-async function findPhoneMatchIds(userId: string, q: string | undefined): Promise<string[]> {
-  const digits = normalizeDigits(q?.trim() || "");
-  if (digits.length < 4) return [];
-  const rows = await prisma.$queryRaw<Array<{ id: string }>>`
-    SELECT id FROM "TailoredResumeEvent"
-    WHERE "userId" = ${userId}
-      AND "recruiterPhone" <> ''
-      AND regexp_replace("recruiterPhone", '[^0-9]', '', 'g') LIKE ${`%${digits}%`}
-  `;
-  return rows.map((row) => row.id);
-}
-
 resumeEventsRouter.get("/resume-events", requireAuth, async (req, res, next) => {
   try {
     const query = resumeEventQuerySchema.parse(req.query);
-    const phoneMatchIds = await findPhoneMatchIds(req.user!.id, query.q);
-    const where = buildWhere(req.user!.id, query, phoneMatchIds);
+    const searchIds = await resolveResumeEventSearchIds(req.user!.id, query);
+    const where = buildWhereWithSearchIds(req.user!.id, query, searchIds);
     const skip = (query.page - 1) * query.pageSize;
     const [total, events] = await prisma.$transaction([
       prisma.tailoredResumeEvent.count({ where }),

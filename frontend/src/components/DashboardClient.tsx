@@ -826,15 +826,15 @@ function History({
           <form className="toolbar" onSubmit={applyFilters}>
             <label className="field">
               Keyword
-              <input className="input" placeholder="Search company, title, phone, email..." value={filters.q || ""} onChange={(event) => setFilters({ ...filters, q: event.target.value })} />
+              <input className="input" placeholder="Words (space-separated), any field..." value={filters.q || ""} onChange={(event) => setFilters({ ...filters, q: event.target.value })} />
             </label>
             <label className="field">
               Company
-              <input className="input" placeholder="Company" value={filters.company || ""} onChange={(event) => setFilters({ ...filters, company: event.target.value })} />
+              <input className="input" placeholder="Company words..." value={filters.company || ""} onChange={(event) => setFilters({ ...filters, company: event.target.value })} />
             </label>
             <label className="field">
               Title
-              <input className="input" placeholder="Job title" value={filters.title || ""} onChange={(event) => setFilters({ ...filters, title: event.target.value })} />
+              <input className="input" placeholder="Title words..." value={filters.title || ""} onChange={(event) => setFilters({ ...filters, title: event.target.value })} />
             </label>
             <label className="field narrow">
               Phone
