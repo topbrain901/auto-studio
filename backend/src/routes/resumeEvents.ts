@@ -152,20 +152,34 @@ function isValidUrl(raw: string) {
   try { new URL(raw); return true; } catch { return false; }
 }
 
+function normalizeJobUrl(raw: string) {
+  const s = (raw || "").trim();
+  if (!s) return "";
+  try {
+    const u = new URL(s);
+    u.hash = "";
+    const path = (u.pathname || "/").replace(/\/+$/, "") || "/";
+    return (u.origin + path + u.search).toLowerCase();
+  } catch {
+    return s.toLowerCase();
+  }
+}
+
 resumeEventsRouter.post("/extension/resume-download", requireExtensionAuth, async (req, res, next) => {
   try {
     const input = resumeDownloadEventSchema.parse(req.body);
 
     // Require a non-empty, valid job URL so every record is identifiable.
-    const jobUrl = (input.jobUrl || "").trim();
-    if (!jobUrl) {
+    const rawJobUrl = (input.jobUrl || "").trim();
+    if (!rawJobUrl) {
       res.status(400).json({ error: "jobUrl is required." });
       return;
     }
-    if (!isValidUrl(jobUrl)) {
+    if (!isValidUrl(rawJobUrl)) {
       res.status(400).json({ error: "jobUrl is not a valid URL." });
       return;
     }
+    const jobUrl = normalizeJobUrl(rawJobUrl);
 
     const userId = req.user!.id;
 
@@ -174,14 +188,23 @@ resumeEventsRouter.post("/extension/resume-download", requireExtensionAuth, asyn
     // This enforces per-user URL uniqueness at the application layer (the DB
     // partial unique index is the backstop for concurrent writes).
     let idempotencyKey = input.idempotencyKey;
-    const existing = await prisma.tailoredResumeEvent.findFirst({
-      where: { userId, jobUrl },
+    const existingByUrl = await prisma.tailoredResumeEvent.findFirst({
+      where: {
+        userId,
+        OR: [{ jobUrl }, { jobUrl: rawJobUrl }],
+      },
       select: { idempotencyKey: true },
       orderBy: { createdAt: "desc" },
     });
-    if (existing) {
-      idempotencyKey = existing.idempotencyKey;
+    if (existingByUrl) {
+      idempotencyKey = existingByUrl.idempotencyKey;
     }
+
+    const existingByKey = await prisma.tailoredResumeEvent.findUnique({
+      where: { userId_idempotencyKey: { userId, idempotencyKey } },
+      select: { id: true },
+    });
+    const created = !existingByKey;
 
     const resumeFile = decodeResumeFile(input.resumeFile, input.resumeFilename);
     const jdScreenshot = decodeScreenshot(input.jdScreenshot);
@@ -285,7 +308,7 @@ resumeEventsRouter.post("/extension/resume-download", requireExtensionAuth, asyn
       select: resumeEventDtoSelect,
     });
 
-    res.status(201).json({ event: toResumeEventDto(event) });
+    res.status(created ? 201 : 200).json({ event: toResumeEventDto(event), created });
   } catch (error) {
     if (isUniqueJobUrlConflict(error)) {
       res.status(409).json({ error: "This JD URL is already saved." });
