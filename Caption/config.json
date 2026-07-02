@@ -1,0 +1,5 @@
+{
+    "hotkey_copy": "ctrl+shift+c",
+  "hotkey_reset": "ctrl+alt+shift+c",
+  "beep_on_copy": true
+}

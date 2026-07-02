@@ -59,6 +59,11 @@ export const resumeDownloadEventSchema = z.object({
   skippedDownload: z.boolean().optional().default(false),
   idempotencyKey: z.string().trim().min(1),
   occurredAt: z.string().datetime().optional(),
+  // When true, the backend will skip the "same company, different URL"
+  // duplicate check and always upsert the record. The extension sets this
+  // only after the user explicitly approves saving another job for the
+  // same company.
+  skipCompanyDuplicateCheck: z.boolean().optional().default(false),
   resumeFile: z
     .object({
       filename: z.string().trim().min(1).max(240),

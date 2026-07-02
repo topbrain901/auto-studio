@@ -870,6 +870,7 @@ function History({
             <table className="table">
               <thead>
                 <tr>
+                  <th>No</th>
                   <th>Company</th>
                   <th>Title</th>
                   <th>Status</th>
@@ -880,8 +881,9 @@ function History({
                 </tr>
               </thead>
               <tbody>
-                {events.map((event) => (
+                {events.map((event, index) => (
                   <tr key={event.id} className={selectedEvent?.id === event.id ? "selected" : ""} onClick={() => void selectEvent(event)}>
+                    <td className="faint">{from + index}</td>
                     <td>
                       <span className="cell-main">{event.companyName || event.extractedCompanyName || "Unknown"}</span>
                     </td>

@@ -165,6 +165,25 @@ function normalizeJobUrl(raw: string) {
   }
 }
 
+function sameCompanyDifferentUrlWhere(
+  userId: string,
+  companyName: string,
+  jobUrl: string,
+  rawJobUrl: string,
+) {
+  const urlExclusions = [{ jobUrl }, { jobUrl: rawJobUrl }].filter(
+    (clause) => typeof clause.jobUrl === "string" && clause.jobUrl.trim().length > 0,
+  );
+  return {
+    userId,
+    OR: [
+      { companyName: { equals: companyName, mode: "insensitive" as const } },
+      { extractedCompanyName: { equals: companyName, mode: "insensitive" as const } },
+    ],
+    ...(urlExclusions.length ? { NOT: { OR: urlExclusions } } : {}),
+  };
+}
+
 resumeEventsRouter.post("/extension/resume-download", requireExtensionAuth, async (req, res, next) => {
   try {
     const input = resumeDownloadEventSchema.parse(req.body);
@@ -182,6 +201,30 @@ resumeEventsRouter.post("/extension/resume-download", requireExtensionAuth, asyn
     const jobUrl = normalizeJobUrl(rawJobUrl);
 
     const userId = req.user!.id;
+
+    // Optional guardrail: when enabled, require explicit user approval in the
+    // extension before saving multiple jobs for the same company under
+    // different URLs. This keeps history cleaner when applying broadly at one
+    // company while still allowing additional roles once the user confirms.
+    const companyName = (input.companyName || input.extractedCompanyName || "").trim();
+    if (!input.skipCompanyDuplicateCheck && companyName) {
+      const existingSameCompanyDifferentUrl = await prisma.tailoredResumeEvent.findFirst({
+        where: sameCompanyDifferentUrlWhere(userId, companyName, jobUrl, rawJobUrl),
+        select: { id: true, jobUrl: true, jobTitle: true },
+        orderBy: { createdAt: "desc" },
+      });
+      if (existingSameCompanyDifferentUrl) {
+        res.status(409).json({
+          error: "duplicate_company_different_url",
+          companyName,
+          jobTitle: input.jobTitle || input.extractedJobTitle || "",
+          jobUrl,
+          existingJobUrl: existingSameCompanyDifferentUrl.jobUrl,
+          existingJobTitle: existingSameCompanyDifferentUrl.jobTitle || "",
+        });
+        return;
+      }
+    }
 
     // If a record already exists for this user + URL, reuse its idempotencyKey
     // so the upsert below updates rather than inserts a duplicate row.
@@ -492,11 +535,59 @@ resumeEventsRouter.get("/resume-events/:id", requireAuth, async (req, res, next)
   }
 });
 
+resumeEventsRouter.get("/extension/company-lookup", requireExtensionAuth, async (req, res, next) => {
+  try {
+    const companyName = String(req.query.companyName || "").trim();
+    if (!companyName) {
+      res.status(400).json({ error: "companyName is required." });
+      return;
+    }
+    const userId = req.user!.id;
+    const events = await prisma.tailoredResumeEvent.findMany({
+      where: {
+        userId,
+        OR: [
+          { companyName: { equals: companyName, mode: "insensitive" } },
+          { extractedCompanyName: { equals: companyName, mode: "insensitive" } },
+        ],
+      },
+      select: {
+        companyName: true,
+        jobTitle: true,
+        jobUrl: true,
+        status: true,
+        appliedAt: true,
+      },
+      orderBy: { updatedAt: "desc" },
+      take: 10,
+    });
+    if (!events.length) {
+      res.json({ found: false, companyName, jobs: [] });
+      return;
+    }
+    const resolvedName = events[0]!.companyName || companyName;
+    const jobs = events.map((event) => ({
+      jobTitle: event.jobTitle,
+      jobUrl: event.jobUrl,
+      status: event.status,
+      appliedAt: event.appliedAt?.toISOString() ?? null,
+    }));
+    const anyApplied = jobs.some((job) => job.status !== "TAILORED");
+    res.json({ found: true, companyName: resolvedName, anyApplied, jobs });
+  } catch (error) {
+    next(error);
+  }
+});
+
 resumeEventsRouter.post("/extension/application-submitted", requireExtensionAuth, async (req, res, next) => {
   try {
     const input = applicationSubmittedSchema.parse(req.body);
     const userId = req.user!.id;
     const matchSelect = { id: true, status: true } as const;
+
+    const rawJobUrl = (input.jobUrl || "").trim();
+    const jobUrl = rawJobUrl && isValidUrl(rawJobUrl) ? normalizeJobUrl(rawJobUrl) : "";
+    const companyName = (input.companyName || "").trim();
 
     let event: { id: string; status: ApplicationStatus } | null = null;
     if (input.idempotencyKey) {
@@ -505,18 +596,24 @@ resumeEventsRouter.post("/extension/application-submitted", requireExtensionAuth
         select: matchSelect,
       });
     }
-    if (!event && input.jobUrl) {
+    if (!event && rawJobUrl) {
       event = await prisma.tailoredResumeEvent.findFirst({
-        where: { userId, jobUrl: input.jobUrl },
+        where: {
+          userId,
+          OR: [{ jobUrl }, { jobUrl: rawJobUrl }],
+        },
         orderBy: { createdAt: "desc" },
         select: matchSelect,
       });
     }
-    if (!event && input.companyName && input.jobTitle) {
+    if (!event && companyName && input.jobTitle) {
       event = await prisma.tailoredResumeEvent.findFirst({
         where: {
           userId,
-          companyName: { equals: input.companyName, mode: "insensitive" },
+          OR: [
+            { companyName: { equals: companyName, mode: "insensitive" } },
+            { extractedCompanyName: { equals: companyName, mode: "insensitive" } },
+          ],
           jobTitle: { equals: input.jobTitle, mode: "insensitive" },
         },
         orderBy: { createdAt: "desc" },
@@ -526,6 +623,26 @@ resumeEventsRouter.post("/extension/application-submitted", requireExtensionAuth
 
     if (!event) {
       // 2xx on purpose: a missing match must not keep the extension retry queue looping.
+      if (companyName && rawJobUrl) {
+        const existingSameCompanyDifferentUrl = await prisma.tailoredResumeEvent.findFirst({
+          where: sameCompanyDifferentUrlWhere(userId, companyName, jobUrl, rawJobUrl),
+          select: { jobUrl: true, jobTitle: true },
+          orderBy: { createdAt: "desc" },
+        });
+        if (existingSameCompanyDifferentUrl) {
+          res.status(200).json({
+            matched: false,
+            updated: false,
+            needsApproval: true,
+            companyName,
+            jobTitle: input.jobTitle || "",
+            jobUrl: rawJobUrl,
+            existingJobUrl: existingSameCompanyDifferentUrl.jobUrl,
+            existingJobTitle: existingSameCompanyDifferentUrl.jobTitle || "",
+          });
+          return;
+        }
+      }
       res.status(200).json({ matched: false, updated: false });
       return;
     }
