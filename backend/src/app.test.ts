@@ -13,4 +13,18 @@ describe("Rorex API app", () => {
     const response = await request(createApp()).get("/health").expect(200);
     expect(response.body).toEqual({ ok: true, service: "rorex-api" });
   });
+
+  it("requires an extension token to submit a company validation", async () => {
+    const { createApp } = await import("./app.js");
+    const response = await request(createApp())
+      .post("/extension/company-validation")
+      .send({ companyName: "Acme", isValid: true })
+      .expect(401);
+    expect(response.body.error).toBe("Missing extension token.");
+  });
+
+  it("requires an extension token to read company validations", async () => {
+    const { createApp } = await import("./app.js");
+    await request(createApp()).get("/extension/company-validation").expect(401);
+  });
 });

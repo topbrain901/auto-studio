@@ -192,6 +192,43 @@ export const resumeEventQuerySchema = z.object({
 });
 export type ResumeEventQuery = z.infer<typeof resumeEventQuerySchema>;
 
+export const companyValidationSchema = z.object({
+  // The company name as seen/validated by the extension.
+  companyName: z.string().trim().min(1).max(240),
+  // The verdict the extension's validation produced.
+  isValid: z.boolean(),
+  // Optional confidence score in [0, 1] when the validator provides one.
+  confidence: z.number().min(0).max(1).optional(),
+  // Optional resolved/canonical company domain (e.g. "acme.com").
+  domain: z.string().trim().max(255).optional(),
+  // Optional job URL that prompted the validation, for context.
+  jobUrl: z.string().trim().max(2000).optional(),
+  // Which validator/source produced the result (e.g. "extension", "clearbit").
+  source: z.string().trim().min(1).max(80).optional().default("extension"),
+  // Human-readable reason for the verdict, if any.
+  reason: z.string().trim().max(2000).optional(),
+  // Arbitrary extra payload from the validator.
+  details: z.record(z.string(), z.unknown()).optional(),
+  // When the validation happened (defaults to server receipt time).
+  validatedAt: z.string().datetime().optional(),
+});
+export type CompanyValidationInput = z.infer<typeof companyValidationSchema>;
+
+export type CompanyValidationDto = {
+  id: string;
+  companyName: string;
+  isValid: boolean;
+  confidence: number | null;
+  domain: string | null;
+  jobUrl: string | null;
+  source: string;
+  reason: string | null;
+  details: Record<string, unknown> | null;
+  validatedAt: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
 export const savedFilterSchema = z.object({
   name: z.string().trim().min(1).max(120),
   filters: resumeEventQuerySchema.partial(),

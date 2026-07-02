@@ -6,6 +6,7 @@ import { ZodError } from "zod";
 import { env } from "./config.js";
 import { appSecretsRouter } from "./routes/appSecrets.js";
 import { authRouter } from "./routes/auth.js";
+import { companyValidationRouter } from "./routes/companyValidation.js";
 import { dashboardRouter } from "./routes/dashboard.js";
 import { extensionTokensRouter } from "./routes/extensionTokens.js";
 import { resumeEventsRouter } from "./routes/resumeEvents.js";
@@ -32,6 +33,7 @@ export function createApp() {
   app.use("/", resumeEventsRouter);
   app.use("/dashboard", dashboardRouter);
   app.use("/extension-tokens", extensionTokensRouter);
+  app.use("/extension/company-validation", companyValidationRouter);
   app.use("/saved-filters", savedFiltersRouter);
   app.use("/app-secrets", appSecretsRouter);
 

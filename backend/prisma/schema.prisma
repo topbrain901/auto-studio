@@ -59,6 +59,7 @@ model User {
   extensionApiTokens ExtensionApiToken[]
   resumeEvents       TailoredResumeEvent[]
   savedFilters       SavedFilter[]
+  companyValidations CompanyValidation[]
 }
 
 model RefreshToken {
@@ -149,6 +150,28 @@ model InterviewRound {
   event       TailoredResumeEvent @relation(fields: [eventId], references: [id], onDelete: Cascade)
 
   @@index([eventId])
+}
+
+model CompanyValidation {
+  id             String   @id @default(cuid())
+  userId         String
+  companyName    String
+  normalizedName String
+  isValid        Boolean
+  confidence     Float?
+  domain         String?
+  jobUrl         String?
+  source         String   @default("extension")
+  reason         String?  @db.Text
+  details        Json?
+  validatedAt    DateTime @default(now())
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, normalizedName])
+  @@index([userId])
+  @@index([normalizedName])
 }
 
 model SavedFilter {
