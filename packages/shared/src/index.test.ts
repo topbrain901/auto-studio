@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { resumeDownloadEventSchema, resumeEventQuerySchema } from "./index.js";
+import { normalizeCompanyMatchKey, resumeDownloadEventSchema, resumeEventQuerySchema } from "./index.js";
 
 describe("resumeDownloadEventSchema", () => {
   it("accepts extension metadata and applies defaults", () => {
@@ -31,6 +31,19 @@ describe("resumeDownloadEventSchema", () => {
 
   it("requires a filename and idempotency key", () => {
     expect(() => resumeDownloadEventSchema.parse({})).toThrow();
+  });
+});
+
+describe("normalizeCompanyMatchKey", () => {
+  it("collapses case, whitespace, and punctuation to a stable key", () => {
+    expect(normalizeCompanyMatchKey("Google, Inc.")).toBe("googleinc");
+    expect(normalizeCompanyMatchKey("  google   inc ")).toBe("googleinc");
+    expect(normalizeCompanyMatchKey("GOOGLE INC")).toBe("googleinc");
+  });
+
+  it("returns an empty key when there is no alphanumeric content", () => {
+    expect(normalizeCompanyMatchKey("   ")).toBe("");
+    expect(normalizeCompanyMatchKey("-- . --")).toBe("");
   });
 });
 

@@ -8,6 +8,7 @@ import {
   resumeEventQuerySchema,
   updateApplicationSchema,
   updateInterviewRoundSchema,
+  normalizeCompanyMatchKey,
   APPLICATION_STATUSES,
   type ApplicationStatus,
   type InterviewRoundType,
@@ -543,37 +544,67 @@ resumeEventsRouter.get("/extension/company-lookup", requireExtensionAuth, async 
       return;
     }
     const userId = req.user!.id;
-    const events = await prisma.tailoredResumeEvent.findMany({
-      where: {
-        userId,
-        OR: [
-          { companyName: { equals: companyName, mode: "insensitive" } },
-          { extractedCompanyName: { equals: companyName, mode: "insensitive" } },
-        ],
-      },
-      select: {
-        companyName: true,
-        jobTitle: true,
-        jobUrl: true,
-        status: true,
-        appliedAt: true,
-      },
-      orderBy: { updatedAt: "desc" },
-      take: 10,
-    });
+
+    // Match on a normalized key (lowercase, punctuation/whitespace stripped) so
+    // stored variants like "Google, Inc." resolve for a "google inc" lookup.
+    // The comparison is a substring match, so "Meta" also surfaces "Metabase".
+    // If the name has no alphanumeric content there is nothing to match on.
+    const matchKey = normalizeCompanyMatchKey(companyName);
+    if (!matchKey) {
+      res.json({ found: false, companyName, jobs: [] });
+      return;
+    }
+    // matchKey is stripped to [a-z0-9], so it cannot contain LIKE wildcards.
+    const matchPattern = `%${matchKey}%`;
+
+    const events = await prisma.$queryRaw<
+      Array<{
+        companyName: string;
+        jobTitle: string;
+        jobUrl: string;
+        status: ApplicationStatus;
+        appliedAt: Date | null;
+      }>
+    >`
+      SELECT "companyName", "jobTitle", "jobUrl", "status", "appliedAt"
+      FROM "TailoredResumeEvent"
+      WHERE "userId" = ${userId}
+        AND (
+          regexp_replace(lower(coalesce("companyName", '')), '[^a-z0-9]+', '', 'g') LIKE ${matchPattern}
+          OR regexp_replace(lower(coalesce("extractedCompanyName", '')), '[^a-z0-9]+', '', 'g') LIKE ${matchPattern}
+        )
+      ORDER BY "updatedAt" DESC
+      LIMIT 50
+    `;
     if (!events.length) {
       res.json({ found: false, companyName, jobs: [] });
       return;
     }
-    const resolvedName = events[0]!.companyName || companyName;
-    const jobs = events.map((event) => ({
-      jobTitle: event.jobTitle,
-      jobUrl: event.jobUrl,
-      status: event.status,
-      appliedAt: event.appliedAt?.toISOString() ?? null,
-    }));
+
+    // A substring search can span several companies. Keep the jobs from the 5
+    // most-recently-updated distinct companies at most, grouping by normalized
+    // name so "Google" and "Google, Inc." count as one company.
+    const MAX_COMPANIES = 5;
+    const companyKeys = new Set<string>();
+    const jobs = events
+      .filter((event) => {
+        const key = normalizeCompanyMatchKey(event.companyName) || event.companyName.toLowerCase();
+        if (companyKeys.has(key)) return true;
+        if (companyKeys.size >= MAX_COMPANIES) return false;
+        companyKeys.add(key);
+        return true;
+      })
+      .map((event) => ({
+        companyName: event.companyName,
+        jobTitle: event.jobTitle,
+        jobUrl: event.jobUrl,
+        status: event.status,
+        appliedAt: event.appliedAt?.toISOString() ?? null,
+      }));
+
+    const resolvedName = jobs[0]!.companyName || companyName;
     const anyApplied = jobs.some((job) => job.status !== "TAILORED");
-    res.json({ found: true, companyName: resolvedName, anyApplied, jobs });
+    res.json({ found: true, companyName: resolvedName, companyCount: companyKeys.size, anyApplied, jobs });
   } catch (error) {
     next(error);
   }

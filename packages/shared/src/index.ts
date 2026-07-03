@@ -229,6 +229,15 @@ export type CompanyValidationDto = {
   updatedAt: string;
 };
 
+// Reduce a company name to a comparison key so lookups match regardless of
+// case, surrounding/inner whitespace, and punctuation (e.g. "Google, Inc.",
+// "google inc" and "GOOGLE INC" all collapse to "googleinc"). This mirrors the
+// SQL normalization (`regexp_replace(lower(...), '[^a-z0-9]+', '', 'g')`) used
+// for company search, so the two stay in sync.
+export function normalizeCompanyMatchKey(value: string): string {
+  return value.toLowerCase().replace(/[^a-z0-9]+/g, "");
+}
+
 export const savedFilterSchema = z.object({
   name: z.string().trim().min(1).max(120),
   filters: resumeEventQuerySchema.partial(),
