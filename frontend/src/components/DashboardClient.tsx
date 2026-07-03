@@ -21,7 +21,6 @@ import { BrandLogo } from "@/components/BrandLogo";
 type MenuKey = "overview" | "history" | "extension" | "settings";
 
 const STATUS_LABELS: Record<ApplicationStatus, string> = {
-  TAILORED: "Tailored",
   APPLIED: "Applied",
   SCREENING: "Screening",
   HR_CALL: "HR call",
@@ -34,7 +33,6 @@ const STATUS_LABELS: Record<ApplicationStatus, string> = {
 };
 
 const STATUS_CLASS: Record<ApplicationStatus, string> = {
-  TAILORED: "st-tailored",
   APPLIED: "st-applied",
   SCREENING: "st-screening",
   HR_CALL: "st-hr-call",
@@ -1005,7 +1003,7 @@ function manualFormState(event: ResumeEventDto | null): ManualFormState {
   return {
     companyName: event?.companyName || event?.extractedCompanyName || "",
     jobTitle: event?.jobTitle || event?.extractedJobTitle || "",
-    status: event?.status || "TAILORED",
+    status: event?.status || "APPLIED",
     appliedAt: toDatetimeLocal(event?.appliedAt || null),
     resumeFilename: event?.resumeFilename || "",
     jobUrl: event?.jobUrl || "",

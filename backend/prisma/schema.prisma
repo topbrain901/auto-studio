@@ -13,7 +13,6 @@ enum UserRole {
 }
 
 enum ApplicationStatus {
-  TAILORED
   APPLIED
   SCREENING
   HR_CALL
@@ -100,7 +99,7 @@ model TailoredResumeEvent {
   recruiterPhone       String   @default("")
   recruiterName        String?
   recruiterEmail       String?
-  status               ApplicationStatus @default(TAILORED)
+  status               ApplicationStatus @default(APPLIED)
   appliedAt            DateTime?
   statusUpdatedAt      DateTime?
   notes                String?  @db.Text

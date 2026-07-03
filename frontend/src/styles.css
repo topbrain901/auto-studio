@@ -461,11 +461,6 @@ label.field {
 
 /* ---------- Application status ---------- */
 
-.st-tailored {
-  background: var(--panel-soft);
-  color: var(--muted);
-}
-
 .st-applied {
   background: var(--brand-soft);
   color: var(--brand-strong);

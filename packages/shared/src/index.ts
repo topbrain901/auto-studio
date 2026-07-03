@@ -89,7 +89,6 @@ export const resumeDownloadEventSchema = z.object({
 export type ResumeDownloadEventInput = z.infer<typeof resumeDownloadEventSchema>;
 
 export const applicationStatusSchema = z.enum([
-  "TAILORED",
   "APPLIED",
   "SCREENING",
   "HR_CALL",
@@ -143,7 +142,7 @@ export const manualResumeEventSchema = z.object({
   recruiterPhone: z.string().trim().max(64).optional().default(""),
   recruiterName: z.string().trim().max(200).nullable().optional(),
   recruiterEmail: z.string().trim().max(320).nullable().optional(),
-  status: applicationStatusSchema.optional().default("TAILORED"),
+  status: applicationStatusSchema.optional().default("APPLIED"),
   appliedAt: z.string().datetime().nullable().optional(),
   notes: z.string().max(20000).nullable().optional(),
   resumeFilename: z.string().trim().min(1).max(240).optional(),

@@ -484,7 +484,7 @@ resumeEventsRouter.get("/resume-events", requireAuth, async (req, res, next) => 
 resumeEventsRouter.post("/resume-events", requireAuth, async (req, res, next) => {
   try {
     const input = manualResumeEventSchema.parse(req.body);
-    const status = input.status || "TAILORED";
+    const status = input.status || "APPLIED";
     const appliedAt = input.appliedAt ? new Date(input.appliedAt) : status === "APPLIED" ? new Date() : null;
     const event = await prisma.tailoredResumeEvent.create({
       data: {
@@ -498,7 +498,7 @@ resumeEventsRouter.post("/resume-events", requireAuth, async (req, res, next) =>
         recruiterEmail: input.recruiterEmail?.trim() || null,
         status,
         appliedAt,
-        statusUpdatedAt: status !== "TAILORED" || appliedAt ? new Date() : null,
+        statusUpdatedAt: new Date(),
         notes: input.notes ?? null,
         resumeFilename: input.resumeFilename?.trim() || defaultResumeFilename(input.companyName, input.jobTitle),
         downloadId: null,
@@ -603,7 +603,9 @@ resumeEventsRouter.get("/extension/company-lookup", requireExtensionAuth, async 
       }));
 
     const resolvedName = jobs[0]!.companyName || companyName;
-    const anyApplied = jobs.some((job) => job.status !== "TAILORED");
+    // Every stored job now defaults to APPLIED (or a later pipeline stage), so
+    // any match means the user has already applied at this company.
+    const anyApplied = jobs.length > 0;
     res.json({ found: true, companyName: resolvedName, companyCount: companyKeys.size, anyApplied, jobs });
   } catch (error) {
     next(error);
@@ -757,7 +759,9 @@ resumeEventsRouter.post("/extension/application-submitted", requireExtensionAuth
       return;
     }
 
-    if (event.status !== "TAILORED") {
+    // APPLIED is the baseline status; if the event has already moved to a later
+    // pipeline stage, don't drag it back — just report the match.
+    if (event.status !== "APPLIED") {
       res.status(200).json({ matched: true, updated: false, eventId: event.id, status: event.status });
       return;
     }
