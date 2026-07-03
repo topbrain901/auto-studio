@@ -610,6 +610,85 @@ resumeEventsRouter.get("/extension/company-lookup", requireExtensionAuth, async 
   }
 });
 
+// Substring company search used by the extension's "check company" shortcut.
+// One request returns every distinct company whose name contains `q`, each with
+// its jobs, so the extension can render a pick-from list. See
+// autobid/docs/rorex-company-search.md for the client contract.
+resumeEventsRouter.get("/extension/company-search", requireExtensionAuth, async (req, res, next) => {
+  try {
+    const q = String(req.query.q || "").trim();
+    // Ignore very short queries to avoid returning the user's whole history.
+    if (q.length < 2) {
+      res.json([]);
+      return;
+    }
+    const userId = req.user!.id;
+
+    const events = await prisma.tailoredResumeEvent.findMany({
+      where: {
+        userId,
+        OR: [
+          { companyName: { contains: q, mode: "insensitive" } },
+          { extractedCompanyName: { contains: q, mode: "insensitive" } },
+        ],
+      },
+      select: {
+        companyName: true,
+        extractedCompanyName: true,
+        jobTitle: true,
+        status: true,
+      },
+      orderBy: { updatedAt: "desc" },
+      take: 500,
+    });
+
+    // Group jobs by the company name that actually matched the query (prefer the
+    // primary companyName, fall back to the extracted one), deduping companies
+    // case-insensitively and jobs by title+status.
+    const lowerQ = q.toLowerCase();
+    const matches = (name: string) => name.toLowerCase().includes(lowerQ);
+    type Company = { companyName: string; jobKeys: Set<string>; jobs: Array<{ jobTitle: string; status: ApplicationStatus }> };
+    const byKey = new Map<string, Company>();
+
+    for (const event of events) {
+      const primary = (event.companyName || "").trim();
+      const extracted = (event.extractedCompanyName || "").trim();
+      const name = primary && matches(primary) ? primary : extracted && matches(extracted) ? extracted : primary || extracted;
+      if (!name) continue;
+
+      const key = name.toLowerCase();
+      let company = byKey.get(key);
+      if (!company) {
+        company = { companyName: name, jobKeys: new Set(), jobs: [] };
+        byKey.set(key, company);
+      }
+
+      const jobTitle = (event.jobTitle || "").trim();
+      const jobKey = `${jobTitle.toLowerCase()}|${event.status}`;
+      if (jobTitle && !company.jobKeys.has(jobKey)) {
+        company.jobKeys.add(jobKey);
+        company.jobs.push({ jobTitle, status: event.status });
+      }
+    }
+
+    // Exact match first, then prefix match, then alphabetical. Cap at 25.
+    const rank = (name: string) => {
+      const lower = name.toLowerCase();
+      if (lower === lowerQ) return 0;
+      if (lower.startsWith(lowerQ)) return 1;
+      return 2;
+    };
+    const companies = Array.from(byKey.values())
+      .sort((a, b) => rank(a.companyName) - rank(b.companyName) || a.companyName.localeCompare(b.companyName))
+      .slice(0, 25)
+      .map((company) => ({ companyName: company.companyName, jobs: company.jobs }));
+
+    res.json(companies);
+  } catch (error) {
+    next(error);
+  }
+});
+
 resumeEventsRouter.post("/extension/application-submitted", requireExtensionAuth, async (req, res, next) => {
   try {
     const input = applicationSubmittedSchema.parse(req.body);

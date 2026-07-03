@@ -27,4 +27,9 @@ describe("Rorex API app", () => {
     const { createApp } = await import("./app.js");
     await request(createApp()).get("/extension/company-validation").expect(401);
   });
+
+  it("requires an extension token to search companies", async () => {
+    const { createApp } = await import("./app.js");
+    await request(createApp()).get("/extension/company-search?q=acme").expect(401);
+  });
 });
