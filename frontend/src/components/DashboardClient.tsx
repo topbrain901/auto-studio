@@ -508,6 +508,7 @@ function Overview({ stats, openHistory }: { stats: DashboardStatsDto | null; ope
   if (!stats) return <p className="muted">No dashboard data yet.</p>;
 
   const phoneRate = stats.totalEvents ? Math.round((stats.withRecruiterPhone / stats.totalEvents) * 100) : 0;
+  const maxDaily = Math.max(1, ...stats.dailyActivity.map((row) => row.count));
   const maxWeekly = Math.max(1, ...stats.weeklyActivity.map((row) => row.count));
   const maxCompany = Math.max(1, ...stats.topCompanies.map((row) => row.count));
   const maxTitle = Math.max(1, ...stats.topTitles.map((row) => row.count));
@@ -525,9 +526,11 @@ function Overview({ stats, openHistory }: { stats: DashboardStatsDto | null; ope
       </div>
 
       <div className="kpi-row">
+        <Kpi label="Applied today" value={stats.eventsToday} hint="Since midnight" />
+        <Kpi label="This week" value={stats.eventsThisWeek} hint="Week to date" />
+        <Kpi label="This month" value={stats.eventsThisMonth} hint="Month to date" />
+        <Kpi label="Avg / day" value={stats.avgPerDay} hint="Last 14 days" />
         <Kpi label="Total resumes" value={stats.totalEvents} hint="All time" />
-        <Kpi label="This week" value={stats.eventsThisWeek} hint="Last 7 days" />
-        <Kpi label="Applied" value={stats.statusCounts.APPLIED} hint="Awaiting response" />
         <Kpi label="In interviews" value={stats.statusCounts.SCREENING + stats.statusCounts.HR_CALL + stats.statusCounts.TECHNICAL + stats.statusCounts.FINAL} hint="Active rounds" />
         <Kpi label="Offers" value={stats.statusCounts.OFFER} hint="All time" />
         <Kpi label="With recruiter phone" value={stats.withRecruiterPhone} hint={`${phoneRate}% of total`} />
@@ -535,6 +538,26 @@ function Overview({ stats, openHistory }: { stats: DashboardStatsDto | null; ope
 
       <div className="overview-grid">
         <div className="stack">
+          <section className="panel">
+            <div className="card-head">
+              <h3>Daily activity</h3>
+              <span className="faint">Last {stats.dailyActivity.length} days</span>
+            </div>
+            {stats.dailyActivity.some((row) => row.count > 0) ? (
+              <div className="bars">
+                {stats.dailyActivity.map((row) => (
+                  <div className="bar-col" key={row.day}>
+                    <span className="bar-value">{row.count}</span>
+                    <span className="bar" style={{ height: `${Math.max(4, (row.count / maxDaily) * 100)}%` }} />
+                    <span className="bar-label">{row.day.slice(5)}</span>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="empty">No applications in the last {stats.dailyActivity.length} days.</p>
+            )}
+          </section>
+
           <section className="panel">
             <div className="card-head">
               <h3>Weekly activity</h3>

@@ -281,11 +281,15 @@ export type ResumeEventDto = {
 
 export type DashboardStatsDto = {
   totalEvents: number;
+  eventsToday: number;
   eventsThisWeek: number;
+  eventsThisMonth: number;
+  avgPerDay: number;
   withRecruiterPhone: number;
   statusCounts: Record<ApplicationStatus, number>;
   topCompanies: Array<{ companyName: string; count: number }>;
   topTitles: Array<{ jobTitle: string; count: number }>;
+  dailyActivity: Array<{ day: string; count: number }>;
   weeklyActivity: Array<{ week: string; count: number }>;
   recentEvents: ResumeEventDto[];
 };
