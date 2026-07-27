@@ -290,7 +290,11 @@ resumeEventsRouter.post("/extension/resume-download", requireExtensionAuth, asyn
         }
       : {};
     const appliedAt = input.appliedAt ? new Date(input.appliedAt) : null;
-    const statusOnCreate = appliedAt ? ("APPLIED" as ApplicationStatus) : undefined;
+    // Every resume event from the extension counts as an application. Set the
+    // status to APPLIED explicitly instead of relying on the column default, so
+    // records are correct even against a database whose default still predates
+    // the TAILORED removal (TAILORED no longer exists in the app).
+    const statusOnCreate: ApplicationStatus = "APPLIED";
     const event = await prisma.tailoredResumeEvent.upsert({
       where: {
         userId_idempotencyKey: {
