@@ -1,16 +1,9 @@
 import type { Prisma } from "@prisma/client";
-import type { InterviewRoundDto, ResumeEventDto } from "@rorex/shared";
-
-export const interviewRoundDtoSelect = {
-  id: true,
-  eventId: true,
-  roundType: true,
-  scheduledAt: true,
-  outcome: true,
-  notes: true,
-  createdAt: true,
-  updatedAt: true,
-} satisfies Prisma.InterviewRoundSelect;
+import type { ResumeEventDto } from "@rorex/shared";
+import {
+  applicationEventSelect,
+  toApplicationEventDto,
+} from "../services/applicationEvents.js";
 
 export const resumeEventDtoSelect = {
   id: true,
@@ -42,27 +35,13 @@ export const resumeEventDtoSelect = {
   resumeScreenshotMime: true,
   createdAt: true,
   updatedAt: true,
-  interviewRounds: {
-    select: interviewRoundDtoSelect,
-    orderBy: [{ scheduledAt: "asc" }, { createdAt: "asc" }],
+  applicationEvents: {
+    select: applicationEventSelect,
+    orderBy: [{ startAt: "asc" }, { createdAt: "asc" }],
   },
 } satisfies Prisma.TailoredResumeEventSelect;
 
 type ResumeEventForDto = Prisma.TailoredResumeEventGetPayload<{ select: typeof resumeEventDtoSelect }>;
-type InterviewRoundForDto = Prisma.InterviewRoundGetPayload<{ select: typeof interviewRoundDtoSelect }>;
-
-export function toInterviewRoundDto(round: InterviewRoundForDto): InterviewRoundDto {
-  return {
-    id: round.id,
-    eventId: round.eventId,
-    roundType: round.roundType,
-    scheduledAt: round.scheduledAt?.toISOString() ?? null,
-    outcome: round.outcome,
-    notes: round.notes,
-    createdAt: round.createdAt.toISOString(),
-    updatedAt: round.updatedAt.toISOString(),
-  };
-}
 
 export function toResumeEventDto(event: ResumeEventForDto): ResumeEventDto {
   return {
@@ -78,7 +57,7 @@ export function toResumeEventDto(event: ResumeEventForDto): ResumeEventDto {
     appliedAt: event.appliedAt?.toISOString() ?? null,
     statusUpdatedAt: event.statusUpdatedAt?.toISOString() ?? null,
     notes: event.notes,
-    interviewRounds: event.interviewRounds.map(toInterviewRoundDto),
+    applicationEvents: event.applicationEvents.map(toApplicationEventDto),
     resumeFilename: event.resumeFilename,
     downloadId: event.downloadId,
     sourceEvent: event.sourceEvent,

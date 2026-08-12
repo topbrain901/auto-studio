@@ -1,24 +1,51 @@
 import {
   APPLICATION_STATUSES,
-  INTERVIEW_OUTCOMES,
-  INTERVIEW_ROUND_TYPES,
   type ApplicationStatus,
   type AuthUser,
   type DashboardStatsDto,
-  type InterviewOutcome,
-  type InterviewRoundDto,
-  type InterviewRoundType,
   type ManualResumeEventInput,
   type ResumeEventDto,
   type ResumeEventQuery,
   type UpdateApplicationInput,
 } from "@rorex/shared";
-import { FormEvent, useEffect, useRef, useState } from "react";
+import { FormEvent, lazy, Suspense, useEffect, useRef, useState } from "react";
 import { Navigate, NavLink, Route, Routes, useNavigate } from "react-router-dom";
-import { api, clearAccessToken, logout, type InterviewRoundPayload } from "@/lib/api";
+import {
+  api,
+  API_URL,
+  clearAccessToken,
+  logout,
+  type ApplicationEventDto,
+} from "@/lib/api";
 import { BrandLogo } from "@/components/BrandLogo";
+import { AccessibleModal } from "@/components/AccessibleModal";
+import { CalendarEventModal } from "@/components/CalendarEventModal";
+import { ResumePreview } from "@/components/ResumePreview";
 
-type MenuKey = "overview" | "history" | "extension" | "settings";
+const ApplicationCalendar = lazy(() =>
+  import("@/components/ApplicationCalendar").then(({ ApplicationCalendar }) => ({ default: ApplicationCalendar })),
+);
+const ProgressBoard = lazy(() =>
+  import("@/components/ProgressBoard").then(({ ProgressBoard }) => ({ default: ProgressBoard })),
+);
+
+function DashboardRouteFallback() {
+  return <p className="muted">Loading view…</p>;
+}
+
+type MenuKey = "overview" | "history" | "progress" | "calendar" | "extension" | "settings";
+type IconName =
+  | MenuKey
+  | "arrow"
+  | "briefcase"
+  | "calendar"
+  | "check"
+  | "clock"
+  | "phone"
+  | "plus"
+  | "sparkles"
+  | "target"
+  | "trend";
 
 const STATUS_LABELS: Record<ApplicationStatus, string> = {
   APPLIED: "Applied",
@@ -42,28 +69,6 @@ const STATUS_CLASS: Record<ApplicationStatus, string> = {
   REJECTED: "st-rejected",
   GHOSTED: "st-ghosted",
   WITHDRAWN: "st-withdrawn",
-};
-
-const ROUND_TYPE_LABELS: Record<InterviewRoundType, string> = {
-  SCREENING: "Screening",
-  HR: "HR",
-  TECHNICAL: "Technical",
-  FINAL: "Final",
-  OTHER: "Other",
-};
-
-const OUTCOME_LABELS: Record<InterviewOutcome, string> = {
-  PENDING: "Pending",
-  PASSED: "Passed",
-  FAILED: "Failed",
-  CANCELLED: "Cancelled",
-};
-
-const OUTCOME_CLASS: Record<InterviewOutcome, string> = {
-  PENDING: "gray",
-  PASSED: "green",
-  FAILED: "red",
-  CANCELLED: "amber",
 };
 
 type SavedFilter = { id: string; name: string; filters: Partial<ResumeEventQuery> };
@@ -93,12 +98,61 @@ const initialFilters: Partial<ResumeEventQuery> = {
 
 const PAGE_SIZES = [25, 50, 100];
 
-const NAV_ITEMS: Array<[MenuKey, string, string, string]> = [
-  ["overview", "Overview", "▦", "/dashboard/overview"],
-  ["history", "Resume History", "≡", "/dashboard/history"],
-  ["extension", "Extension", "⇄", "/dashboard/extension"],
-  ["settings", "Settings", "⚙", "/dashboard/settings"],
+const NAV_ITEMS: Array<[MenuKey, string, IconName, string]> = [
+  ["overview", "Overview", "overview", "/dashboard/overview"],
+  ["history", "Resume History", "history", "/dashboard/history"],
+  ["progress", "Progress", "progress", "/dashboard/progress"],
+  ["calendar", "Calendar", "calendar", "/dashboard/calendar"],
+  ["extension", "Extension", "extension", "/dashboard/extension"],
+  ["settings", "Settings", "settings", "/dashboard/settings"],
 ];
+
+function AppIcon({ name, size = 18 }: { name: IconName; size?: number }) {
+  const commonProps = {
+    width: size,
+    height: size,
+    viewBox: "0 0 24 24",
+    fill: "none",
+    stroke: "currentColor",
+    strokeWidth: 1.8,
+    strokeLinecap: "round" as const,
+    strokeLinejoin: "round" as const,
+    "aria-hidden": true,
+  };
+
+  switch (name) {
+    case "overview":
+      return <svg {...commonProps}><rect x="3" y="3" width="7" height="7" rx="2" /><rect x="14" y="3" width="7" height="7" rx="2" /><rect x="3" y="14" width="7" height="7" rx="2" /><rect x="14" y="14" width="7" height="7" rx="2" /></svg>;
+    case "history":
+      return <svg {...commonProps}><path d="M8 6h13M8 12h13M8 18h13" /><path d="M3 6h.01M3 12h.01M3 18h.01" /></svg>;
+    case "progress":
+      return <svg {...commonProps}><rect x="3" y="4" width="5" height="16" rx="1.5" /><rect x="10" y="4" width="5" height="11" rx="1.5" /><rect x="17" y="4" width="4" height="7" rx="1.5" /></svg>;
+    case "extension":
+      return <svg {...commonProps}><path d="M8 3v4M16 3v4M6 7h12v3a6 6 0 0 1-6 6v0a6 6 0 0 1-6-6V7Z" /><path d="M12 16v5" /></svg>;
+    case "settings":
+      return <svg {...commonProps}><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06-2.12 2.12-.06-.06a1.7 1.7 0 0 0-1.88-.34 1.7 1.7 0 0 0-1.03 1.55V20.3h-3v-.09a1.7 1.7 0 0 0-1.03-1.55 1.7 1.7 0 0 0-1.88.34l-.06.06-2.12-2.12.06-.06A1.7 1.7 0 0 0 7 15a1.7 1.7 0 0 0-1.55-1.03H5.3v-3h.15A1.7 1.7 0 0 0 7 9.94a1.7 1.7 0 0 0-.34-1.88L6.6 8l2.12-2.12.06.06a1.7 1.7 0 0 0 1.88.34A1.7 1.7 0 0 0 11.7 4.7v-.1h3v.1a1.7 1.7 0 0 0 1.03 1.55 1.7 1.7 0 0 0 1.88-.34l.06-.06L19.8 8l-.06.06a1.7 1.7 0 0 0-.34 1.88 1.7 1.7 0 0 0 1.55 1.03h.05v3h-.05A1.7 1.7 0 0 0 19.4 15Z" /></svg>;
+    case "arrow":
+      return <svg {...commonProps}><path d="M5 12h14M13 6l6 6-6 6" /></svg>;
+    case "briefcase":
+      return <svg {...commonProps}><rect x="3" y="7" width="18" height="13" rx="2" /><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M3 12h18M10 12v2h4v-2" /></svg>;
+    case "calendar":
+      return <svg {...commonProps}><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M16 3v4M8 3v4M3 10h18" /></svg>;
+    case "check":
+      return <svg {...commonProps}><circle cx="12" cy="12" r="9" /><path d="m8 12 2.5 2.5L16 9" /></svg>;
+    case "clock":
+      return <svg {...commonProps}><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>;
+    case "phone":
+      return <svg {...commonProps}><path d="M7 3h3l1.5 5-2 1.5a15 15 0 0 0 5 5L16 12.5l5 1.5v3a4 4 0 0 1-4 4C9.27 21 3 14.73 3 7a4 4 0 0 1 4-4Z" /></svg>;
+    case "plus":
+      return <svg {...commonProps}><path d="M12 5v14M5 12h14" /></svg>;
+    case "sparkles":
+      return <svg {...commonProps}><path d="m12 3 1.2 3.8L17 8l-3.8 1.2L12 13l-1.2-3.8L7 8l3.8-1.2L12 3ZM5 14l.8 2.2L8 17l-2.2.8L5 20l-.8-2.2L2 17l2.2-.8L5 14ZM19 13l.7 1.8 1.8.7-1.8.7L19 18l-.7-1.8-1.8-.7 1.8-.7L19 13Z" /></svg>;
+    case "target":
+      return <svg {...commonProps}><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="5" /><circle cx="12" cy="12" r="1" /></svg>;
+    case "trend":
+      return <svg {...commonProps}><path d="m3 17 6-6 4 4 8-9" /><path d="M15 6h6v6" /></svg>;
+  }
+}
 
 export function DashboardClient() {
   const navigate = useNavigate();
@@ -117,9 +171,15 @@ export function DashboardClient() {
   const [downloadingEventId, setDownloadingEventId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [manualEditor, setManualEditor] = useState<ManualEditorState | null>(null);
+  const [eventEditor, setEventEditor] = useState<{
+    application: ResumeEventDto;
+    applicationEvent?: ApplicationEventDto;
+  } | null>(null);
   const [loadingDetailId, setLoadingDetailId] = useState<string | null>(null);
   const [deleteCandidate, setDeleteCandidate] = useState<ResumeEventDto | null>(null);
   const [deletingEventId, setDeletingEventId] = useState<string | null>(null);
+  const [boardRefreshToken, setBoardRefreshToken] = useState(0);
+  const detailRequestRef = useRef<string | null>(null);
 
   function handleAuthError(err: unknown) {
     if (err instanceof Error && "status" in err && err.status === 401) {
@@ -147,10 +207,7 @@ export function DashboardClient() {
       setTotalPages(eventResult.totalPages);
       setSavedFilters(filterResult.filters);
       setTokens(tokenResult.tokens);
-      setSelectedEvent((current) => {
-        const matching = current ? eventResult.events.find((row) => row.id === current.id) : null;
-        return matching ?? eventResult.events[0] ?? null;
-      });
+      setSelectedEvent((current) => current ? eventResult.events.find((row) => row.id === current.id) ?? current : null);
     } catch (err) {
       if (handleAuthError(err)) return;
       setError(err instanceof Error ? err.message : "Failed to load dashboard.");
@@ -166,10 +223,7 @@ export function DashboardClient() {
       setEvents(result.events);
       setTotal(result.total);
       setTotalPages(result.totalPages);
-      setSelectedEvent((current) => {
-        const matching = current ? result.events.find((row) => row.id === current.id) : null;
-        return matching ?? result.events[0] ?? null;
-      });
+      setSelectedEvent((current) => current ? result.events.find((row) => row.id === current.id) ?? current : null);
     } catch (err) {
       if (handleAuthError(err)) return;
       setError(err instanceof Error ? err.message : "Failed to load events.");
@@ -211,19 +265,32 @@ export function DashboardClient() {
   }
 
   async function selectResumeEvent(row: ResumeEventDto) {
+    await openResumeEvent(row.id, row);
+  }
+
+  async function openResumeEvent(eventId: string, optimistic?: ResumeEventDto) {
     setError("");
-    setSelectedEvent(row);
-    setLoadingDetailId(row.id);
+    setSelectedEvent(optimistic || null);
+    setLoadingDetailId(eventId);
+    detailRequestRef.current = eventId;
     try {
-      const { event } = await api.event(row.id);
+      const { event } = await api.event(eventId);
       replaceEvent(event);
-      setSelectedEvent(event);
+      if (detailRequestRef.current === eventId) {
+        setSelectedEvent(event);
+      }
     } catch (err) {
       if (handleAuthError(err)) return;
       setError(err instanceof Error ? err.message : "Failed to load resume history details.");
     } finally {
-      setLoadingDetailId((current) => (current === row.id ? null : current));
+      if (detailRequestRef.current === eventId) {
+        setLoadingDetailId((current) => (current === eventId ? null : current));
+      }
     }
+  }
+
+  function refreshBoard() {
+    setBoardRefreshToken((current) => current + 1);
   }
 
   async function refreshStats() {
@@ -239,6 +306,7 @@ export function DashboardClient() {
     try {
       const { event } = await api.updateEvent(id, patch);
       replaceEvent(event);
+      if (patch.status !== undefined) refreshBoard();
       void refreshStats();
     } catch (err) {
       if (handleAuthError(err)) return;
@@ -267,6 +335,7 @@ export function DashboardClient() {
       const { event } = await api.updateEvent(id, payload);
       replaceEvent(event);
       setManualEditor(null);
+      refreshBoard();
       void refreshStats();
     } catch (err) {
       if (handleAuthError(err)) return;
@@ -279,6 +348,7 @@ export function DashboardClient() {
     setDeletingEventId(id);
     try {
       await api.deleteEvent(id);
+      setSelectedEvent((current) => current?.id === id ? null : current);
       const pageSize = filters.pageSize || 50;
       const nextTotal = Math.max(0, total - 1);
       const nextPage = Math.min(filters.page || 1, Math.max(1, Math.ceil(nextTotal / pageSize)));
@@ -287,6 +357,7 @@ export function DashboardClient() {
       await loadEvents(nextFilters);
       setManualEditor((current) => (current?.mode === "edit" && current.event.id === id ? null : current));
       setDeleteCandidate(null);
+      refreshBoard();
       void refreshStats();
     } catch (err) {
       if (handleAuthError(err)) return;
@@ -297,41 +368,10 @@ export function DashboardClient() {
   }
 
   function requestDeleteResumeHistory(event: ResumeEventDto) {
+    detailRequestRef.current = null;
+    setSelectedEvent(null);
+    setLoadingDetailId(null);
     setDeleteCandidate(event);
-  }
-
-  async function addInterviewRound(eventId: string, payload: InterviewRoundPayload) {
-    setError("");
-    try {
-      const { event } = await api.createInterviewRound(eventId, payload);
-      replaceEvent(event);
-      void refreshStats();
-    } catch (err) {
-      if (handleAuthError(err)) return;
-      setError(err instanceof Error ? err.message : "Failed to add interview round.");
-    }
-  }
-
-  async function updateInterviewRound(eventId: string, roundId: string, payload: Partial<InterviewRoundPayload>) {
-    setError("");
-    try {
-      const { event } = await api.updateInterviewRound(eventId, roundId, payload);
-      replaceEvent(event);
-    } catch (err) {
-      if (handleAuthError(err)) return;
-      setError(err instanceof Error ? err.message : "Failed to update interview round.");
-    }
-  }
-
-  async function deleteInterviewRound(eventId: string, roundId: string) {
-    setError("");
-    try {
-      const { event } = await api.deleteInterviewRound(eventId, roundId);
-      replaceEvent(event);
-    } catch (err) {
-      if (handleAuthError(err)) return;
-      setError(err instanceof Error ? err.message : "Failed to delete interview round.");
-    }
   }
 
   async function saveCurrentFilter(event: FormEvent<HTMLFormElement>) {
@@ -400,6 +440,7 @@ export function DashboardClient() {
   }
 
   const initials = (user?.displayName || user?.email || "?").slice(0, 2);
+  const accountName = user?.displayName || user?.email.split("@")[0] || "Your account";
 
   return (
     <div className="shell">
@@ -408,7 +449,10 @@ export function DashboardClient() {
         <span className="spacer" />
         <span className="user-chip">
           <span className="avatar">{initials}</span>
-          {user?.email}
+          <span className="user-meta">
+            <strong>{accountName}</strong>
+            <span>{user?.email}</span>
+          </span>
         </span>
         <button className="button ghost compact" onClick={signOut}>
           Sign out
@@ -419,7 +463,7 @@ export function DashboardClient() {
         <p className="section-label">Workspace</p>
         {NAV_ITEMS.map(([key, label, icon, path]) => (
           <NavLink key={key} className={({ isActive }) => `nav-button ${isActive ? "active" : ""}`} to={path}>
-            <span className="nav-icon">{icon}</span>
+            <span className="nav-icon"><AppIcon name={icon} size={17} /></span>
             <span className="nav-text">{label}</span>
           </NavLink>
         ))}
@@ -430,7 +474,20 @@ export function DashboardClient() {
         {downloadError ? <p className="error">{downloadError}</p> : null}
         <Routes>
           <Route index element={<Navigate to="overview" replace />} />
-          <Route path="overview" element={<Overview stats={stats} openHistory={() => navigate("/dashboard/history")} />} />
+          <Route
+            path="overview"
+            element={
+              <Overview
+                stats={stats}
+                userName={accountName}
+                openHistory={() => navigate("/dashboard/history")}
+                addApplication={() => {
+                  setManualEditor({ mode: "create" });
+                  navigate("/dashboard/history");
+                }}
+              />
+            }
+          />
           <Route
             path="history"
             element={
@@ -465,10 +522,26 @@ export function DashboardClient() {
                 createManualHistory={createManualHistory}
                 updateManualHistory={updateManualHistory}
                 requestDeleteResumeHistory={requestDeleteResumeHistory}
-                addInterviewRound={addInterviewRound}
-                updateInterviewRound={updateInterviewRound}
-                deleteInterviewRound={deleteInterviewRound}
               />
+            }
+          />
+          <Route
+            path="progress"
+            element={
+              <Suspense fallback={<DashboardRouteFallback />}>
+                <ProgressBoard
+                  refreshToken={boardRefreshToken}
+                  onOpenEvent={(eventId) => void openResumeEvent(eventId)}
+                />
+              </Suspense>
+            }
+          />
+          <Route
+            path="calendar"
+            element={
+              <Suspense fallback={<DashboardRouteFallback />}>
+                <ApplicationCalendar />
+              </Suspense>
             }
           />
           <Route
@@ -490,6 +563,40 @@ export function DashboardClient() {
           <Route path="*" element={<Navigate to="overview" replace />} />
         </Routes>
       </main>
+      {selectedEvent ? (
+        <AccessibleModal
+          title={`${selectedEvent.companyName || selectedEvent.extractedCompanyName || "Unknown company"} application`}
+          onClose={() => {
+            detailRequestRef.current = null;
+            setSelectedEvent(null);
+            setLoadingDetailId(null);
+          }}
+          className="application-detail-modal"
+        >
+          <JobDetailPane
+            event={selectedEvent}
+            isLoadingDetail={loadingDetailId === selectedEvent.id}
+            downloadResumeFile={downloadResumeFile}
+            downloadingEventId={downloadingEventId}
+            updateApplication={updateApplication}
+            openManualEdit={(event) => {
+              setSelectedEvent(null);
+              setManualEditor({ mode: "edit", event });
+              navigate("/dashboard/history");
+            }}
+            requestDeleteResumeHistory={requestDeleteResumeHistory}
+            addApplicationEvent={(application) => setEventEditor({ application })}
+            editApplicationEvent={(application, applicationEvent) => setEventEditor({ application, applicationEvent })}
+          />
+        </AccessibleModal>
+      ) : loadingDetailId ? (
+        <AccessibleModal title="Loading application" onClose={() => {
+          detailRequestRef.current = null;
+          setLoadingDetailId(null);
+        }} className="application-detail-modal">
+          <div className="progress-state"><strong>Loading application details…</strong><span>Fetching the full application record and events.</span></div>
+        </AccessibleModal>
+      ) : null}
       {deleteCandidate ? (
         <ConfirmDeleteModal
           event={deleteCandidate}
@@ -498,135 +605,233 @@ export function DashboardClient() {
           onConfirm={() => void deleteResumeHistory(deleteCandidate.id)}
         />
       ) : null}
+      {eventEditor ? (
+        <CalendarEventModal
+          initialEvent={eventEditor.applicationEvent}
+          initialApplicationId={eventEditor.application.id}
+          fixedApplicationLabel={`${eventEditor.application.companyName || eventEditor.application.extractedCompanyName || "Unknown company"} — ${eventEditor.application.jobTitle || eventEditor.application.extractedJobTitle || "Unknown role"}`}
+          onClose={() => setEventEditor(null)}
+          onSaved={() => {
+            void openResumeEvent(eventEditor.application.id);
+            refreshBoard();
+          }}
+        />
+      ) : null}
     </div>
   );
 }
 
 /* ---------------- Overview ---------------- */
 
-function Overview({ stats, openHistory }: { stats: DashboardStatsDto | null; openHistory: () => void }) {
+function Overview({
+  stats,
+  userName,
+  openHistory,
+  addApplication,
+}: {
+  stats: DashboardStatsDto | null;
+  userName: string;
+  openHistory: () => void;
+  addApplication: () => void;
+}) {
+  const [activityView, setActivityView] = useState<"daily" | "weekly">("daily");
   if (!stats) return <p className="muted">No dashboard data yet.</p>;
 
   const phoneRate = stats.totalEvents ? Math.round((stats.withRecruiterPhone / stats.totalEvents) * 100) : 0;
-  const maxDaily = Math.max(1, ...stats.dailyActivity.map((row) => row.count));
-  const maxWeekly = Math.max(1, ...stats.weeklyActivity.map((row) => row.count));
+  const activeInterviews = stats.statusCounts.SCREENING + stats.statusCounts.HR_CALL + stats.statusCounts.TECHNICAL + stats.statusCounts.FINAL;
+  const activityRows = activityView === "daily"
+    ? stats.dailyActivity.map((row) => ({ key: row.day, label: row.day.slice(5), count: row.count }))
+    : stats.weeklyActivity.map((row) => ({ key: row.week, label: row.week.slice(5), count: row.count }));
+  const maxActivity = Math.max(1, ...activityRows.map((row) => row.count));
   const maxCompany = Math.max(1, ...stats.topCompanies.map((row) => row.count));
   const maxTitle = Math.max(1, ...stats.topTitles.map((row) => row.count));
+  const strongestDay = stats.dailyActivity.reduce<(typeof stats.dailyActivity)[number] | null>(
+    (best, row) => (!best || row.count > best.count ? row : best),
+    null,
+  );
+  const firstName = userName.split(/\s|@/)[0];
+  const todayLabel = new Intl.DateTimeFormat(undefined, {
+    weekday: "long",
+    month: "long",
+    day: "numeric",
+  }).format(new Date());
 
   return (
-    <div>
-      <div className="page-head">
+    <div className="overview-page">
+      <div className="page-head overview-head">
         <div>
-          <h1>Overview</h1>
-          <p className="sub">Resume sync activity across all connected extensions.</p>
+          <span className="page-eyebrow">{todayLabel}</span>
+          <h1>Welcome back, {firstName}</h1>
+          <p className="sub">Here’s what is happening with your job search.</p>
         </div>
-        <button className="button secondary compact" onClick={openHistory}>
-          View full history →
-        </button>
+        <div className="overview-actions">
+          <button className="button secondary" onClick={openHistory}>
+            View history <AppIcon name="arrow" size={15} />
+          </button>
+          <button className="button" onClick={addApplication}>
+            <AppIcon name="plus" size={16} /> Add application
+          </button>
+        </div>
       </div>
 
       <div className="kpi-row">
-        <Kpi label="Applied today" value={stats.eventsToday} hint="Since midnight" />
-        <Kpi label="This week" value={stats.eventsThisWeek} hint="Week to date" />
-        <Kpi label="This month" value={stats.eventsThisMonth} hint="Month to date" />
-        <Kpi label="Avg / day" value={stats.avgPerDay} hint="Last 14 days" />
-        <Kpi label="Total resumes" value={stats.totalEvents} hint="All time" />
-        <Kpi label="In interviews" value={stats.statusCounts.SCREENING + stats.statusCounts.HR_CALL + stats.statusCounts.TECHNICAL + stats.statusCounts.FINAL} hint="Active rounds" />
-        <Kpi label="Offers" value={stats.statusCounts.OFFER} hint="All time" />
-        <Kpi label="With recruiter phone" value={stats.withRecruiterPhone} hint={`${phoneRate}% of total`} />
+        <Kpi label="This week" value={stats.eventsThisWeek} hint={`${stats.eventsToday} added today`} icon="calendar" tone="blue" />
+        <Kpi label="This month" value={stats.eventsThisMonth} hint={`${stats.avgPerDay} daily average`} icon="trend" tone="violet" />
+        <Kpi label="In interviews" value={activeInterviews} hint="Active opportunities" icon="briefcase" tone="amber" />
+        <Kpi label="Offers" value={stats.statusCounts.OFFER} hint="All-time offers" icon="check" tone="green" />
       </div>
 
       <div className="overview-grid">
         <div className="stack">
-          <section className="panel">
+          <section className="panel activity-card">
             <div className="card-head">
-              <h3>Daily activity</h3>
-              <span className="faint">Last {stats.dailyActivity.length} days</span>
+              <div>
+                <h3>Application activity</h3>
+                <span className="card-subtitle">See how consistently you’re building your pipeline.</span>
+              </div>
+              <div className="segmented-control" aria-label="Activity range">
+                <button className={activityView === "daily" ? "active" : ""} type="button" onClick={() => setActivityView("daily")}>14 days</button>
+                <button className={activityView === "weekly" ? "active" : ""} type="button" onClick={() => setActivityView("weekly")}>5 weeks</button>
+              </div>
             </div>
-            {stats.dailyActivity.some((row) => row.count > 0) ? (
+            {activityRows.some((row) => row.count > 0) ? (
               <div className="bars">
-                {stats.dailyActivity.map((row) => (
-                  <div className="bar-col" key={row.day}>
+                {activityRows.map((row) => (
+                  <div className="bar-col" key={row.key} title={`${row.label}: ${row.count} applications`}>
                     <span className="bar-value">{row.count}</span>
-                    <span className="bar" style={{ height: `${Math.max(4, (row.count / maxDaily) * 100)}%` }} />
-                    <span className="bar-label">{row.day.slice(5)}</span>
+                    <span className="bar" style={{ height: `${Math.max(5, (row.count / maxActivity) * 100)}%` }} />
+                    <span className="bar-label">{row.label}</span>
                   </div>
                 ))}
               </div>
             ) : (
-              <p className="empty">No applications in the last {stats.dailyActivity.length} days.</p>
+              <p className="empty">No applications in this period yet.</p>
             )}
           </section>
 
-          <section className="panel">
+          <section className="panel recent-card">
             <div className="card-head">
-              <h3>Weekly activity</h3>
-              <span className="faint">{stats.weeklyActivity.length} weeks</span>
-            </div>
-            {stats.weeklyActivity.length ? (
-              <div className="bars">
-                {stats.weeklyActivity.map((row) => (
-                  <div className="bar-col" key={row.week}>
-                    <span className="bar-value">{row.count}</span>
-                    <span className="bar" style={{ height: `${Math.max(4, (row.count / maxWeekly) * 100)}%` }} />
-                    <span className="bar-label">{row.week}</span>
-                  </div>
-                ))}
+              <div>
+                <h3>Recent applications</h3>
+                <span className="card-subtitle">Your latest synced opportunities.</span>
               </div>
-            ) : (
-              <p className="empty">No activity recorded yet.</p>
-            )}
-          </section>
-
-          <section className="panel">
-            <div className="card-head">
-              <h3>Recent events</h3>
-              <span className="faint">{stats.recentEvents.length} shown</span>
+              <button className="text-button" type="button" onClick={openHistory}>View all <AppIcon name="arrow" size={14} /></button>
             </div>
-            <div className="card-body flush table-wrap">
-              <table className="table">
-                <thead>
-                  <tr>
-                    <th>Company</th>
-                    <th>Title</th>
-                    <th>Phone</th>
-                    <th>Date</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {stats.recentEvents.map((event) => (
-                    <tr key={event.id} onClick={openHistory}>
-                      <td className="cell-main">{event.companyName || event.extractedCompanyName || "Unknown"}</td>
-                      <td>{event.jobTitle || event.extractedJobTitle || "Unknown"}</td>
-                      <td>{event.recruiterPhone ? <span className="badge green">{event.recruiterPhone}</span> : <span className="badge gray">none</span>}</td>
-                      <td className="faint">{new Date(event.createdAt).toLocaleDateString()}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-              {!stats.recentEvents.length ? <p className="empty">No events synced yet.</p> : null}
+            <div className="recent-list">
+              {stats.recentEvents.slice(0, 6).map((event) => {
+                const company = event.companyName || event.extractedCompanyName || "Unknown";
+                const title = event.jobTitle || event.extractedJobTitle || "Unknown role";
+                return (
+                  <button className="recent-item" type="button" key={event.id} onClick={openHistory}>
+                    <span className="company-mark">{company.slice(0, 2).toUpperCase()}</span>
+                    <span className="recent-copy">
+                      <strong>{title}</strong>
+                      <span>{company}</span>
+                    </span>
+                    <span className={`badge ${STATUS_CLASS[event.status]}`}>{STATUS_LABELS[event.status]}</span>
+                    <span className="recent-date">{formatRelativeDate(event.createdAt)}</span>
+                    <AppIcon name="arrow" size={15} />
+                  </button>
+                );
+              })}
+              {!stats.recentEvents.length ? (
+                <div className="friendly-empty">
+                  <span className="empty-icon"><AppIcon name="briefcase" size={22} /></span>
+                  <strong>No applications yet</strong>
+                  <span>Your latest applications will appear here.</span>
+                </div>
+              ) : null}
             </div>
           </section>
         </div>
 
-        <div className="stack">
+        <div className="stack overview-side">
+          <section className="panel snapshot-card">
+            <div className="card-head">
+              <div>
+                <h3>Job search snapshot</h3>
+                <span className="card-subtitle">A quick read on your progress.</span>
+              </div>
+              <span className="snapshot-icon"><AppIcon name="sparkles" size={18} /></span>
+            </div>
+            <div className="snapshot-list">
+              <div className="snapshot-row">
+                <span className="snapshot-row-icon blue"><AppIcon name="target" size={17} /></span>
+                <span><strong>{stats.totalEvents.toLocaleString()}</strong><small>Total applications tracked</small></span>
+              </div>
+              <div className="snapshot-row">
+                <span className="snapshot-row-icon green"><AppIcon name="phone" size={17} /></span>
+                <span><strong>{phoneRate}%</strong><small>Include recruiter contact details</small></span>
+              </div>
+              <div className="snapshot-row">
+                <span className="snapshot-row-icon violet"><AppIcon name="clock" size={17} /></span>
+                <span><strong>{strongestDay?.count ?? 0}</strong><small>Applications on your strongest recent day</small></span>
+              </div>
+            </div>
+          </section>
+
           <PipelineCard statusCounts={stats.statusCounts} />
-          <RankCard title="Top companies" rows={stats.topCompanies.map((row) => [row.companyName, row.count] as [string, number])} max={maxCompany} />
-          <RankCard title="Top titles" rows={stats.topTitles.map((row) => [row.jobTitle, row.count] as [string, number])} max={maxTitle} />
+
+          <section className="panel leaderboard-card">
+            <div className="card-head">
+              <div>
+                <h3>Where you’re applying</h3>
+                <span className="card-subtitle">Your most frequent companies and roles.</span>
+              </div>
+            </div>
+            <div className="leaderboard-grid">
+              <div>
+                <span className="mini-heading">Top companies</span>
+                <RankCard title="Top companies" rows={stats.topCompanies.map((row) => [row.companyName, row.count] as [string, number])} max={maxCompany} embedded />
+              </div>
+              <div>
+                <span className="mini-heading">Top roles</span>
+                <RankCard title="Top titles" rows={stats.topTitles.map((row) => [row.jobTitle, row.count] as [string, number])} max={maxTitle} embedded />
+              </div>
+            </div>
+          </section>
         </div>
       </div>
     </div>
   );
 }
 
-function Kpi({ label, value, hint }: { label: string; value: number; hint?: string }) {
+function Kpi({
+  label,
+  value,
+  hint,
+  icon,
+  tone,
+}: {
+  label: string;
+  value: number;
+  hint?: string;
+  icon: IconName;
+  tone: "blue" | "violet" | "amber" | "green";
+}) {
   return (
-    <div className="panel kpi">
-      <span className="kpi-label">{label}</span>
-      <span className="kpi-value">{value.toLocaleString()}</span>
-      {hint ? <span className="kpi-hint">{hint}</span> : null}
+    <div className={`panel kpi kpi-${tone}`}>
+      <span className="kpi-icon"><AppIcon name={icon} size={19} /></span>
+      <span className="kpi-copy">
+        <span className="kpi-label">{label}</span>
+        <span className="kpi-value">{value.toLocaleString()}</span>
+        {hint ? <span className="kpi-hint">{hint}</span> : null}
+      </span>
     </div>
   );
+}
+
+function formatRelativeDate(value: string) {
+  const date = new Date(value);
+  const today = new Date();
+  const startOfToday = new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime();
+  const startOfDate = new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+  const days = Math.round((startOfToday - startOfDate) / 86_400_000);
+
+  if (days === 0) return "Today";
+  if (days === 1) return "Yesterday";
+  if (days > 1 && days < 7) return `${days} days ago`;
+  return date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
 
 function ConfirmDeleteModal({
@@ -668,10 +873,15 @@ function ConfirmDeleteModal({
 
 function PipelineCard({ statusCounts }: { statusCounts: Record<ApplicationStatus, number> }) {
   const max = Math.max(1, ...APPLICATION_STATUSES.map((status) => statusCounts[status]));
+  const total = APPLICATION_STATUSES.reduce((sum, status) => sum + statusCounts[status], 0);
   return (
-    <section className="panel">
+    <section className="panel pipeline-card">
       <div className="card-head">
-        <h3>Application pipeline</h3>
+        <div>
+          <h3>Application pipeline</h3>
+          <span className="card-subtitle">Current status of all tracked roles.</span>
+        </div>
+        <span className="pipeline-total">{total.toLocaleString()} total</span>
       </div>
       <div className="rank-list">
         {APPLICATION_STATUSES.map((status) => (
@@ -681,7 +891,7 @@ function PipelineCard({ statusCounts }: { statusCounts: Record<ApplicationStatus
             </span>
             <span className="mono">{statusCounts[status]}</span>
             <span className="rank-bar">
-              <i style={{ width: `${(statusCounts[status] / max) * 100}%` }} />
+              <i className={STATUS_CLASS[status]} style={{ width: `${(statusCounts[status] / max) * 100}%` }} />
             </span>
           </div>
         ))}
@@ -690,15 +900,11 @@ function PipelineCard({ statusCounts }: { statusCounts: Record<ApplicationStatus
   );
 }
 
-function RankCard({ title, rows, max }: { title: string; rows: Array<[string, number]>; max: number }) {
-  return (
-    <section className="panel">
-      <div className="card-head">
-        <h3>{title}</h3>
-      </div>
+function RankCard({ title, rows, max, embedded = false }: { title: string; rows: Array<[string, number]>; max: number; embedded?: boolean }) {
+  const content = (
       <div className="rank-list">
         {rows.length ? (
-          rows.map(([label, count]) => (
+          rows.slice(0, 5).map(([label, count]) => (
             <div className="rank-row" key={label}>
               <span className="rank-name">{label || "Unknown"}</span>
               <span className="mono">{count}</span>
@@ -711,6 +917,16 @@ function RankCard({ title, rows, max }: { title: string; rows: Array<[string, nu
           <p className="empty">No data yet.</p>
         )}
       </div>
+  );
+
+  if (embedded) return content;
+
+  return (
+    <section className="panel">
+      <div className="card-head">
+        <h3>{title}</h3>
+      </div>
+      {content}
     </section>
   );
 }
@@ -744,9 +960,6 @@ function History({
   createManualHistory,
   updateManualHistory,
   requestDeleteResumeHistory,
-  addInterviewRound,
-  updateInterviewRound,
-  deleteInterviewRound,
 }: {
   events: ResumeEventDto[];
   total: number;
@@ -774,9 +987,6 @@ function History({
   createManualHistory: (payload: ManualResumeEventInput) => Promise<void>;
   updateManualHistory: (id: string, payload: ManualResumeEventInput) => Promise<void>;
   requestDeleteResumeHistory: (event: ResumeEventDto) => void;
-  addInterviewRound: (eventId: string, payload: InterviewRoundPayload) => Promise<void>;
-  updateInterviewRound: (eventId: string, roundId: string, payload: Partial<InterviewRoundPayload>) => Promise<void>;
-  deleteInterviewRound: (eventId: string, roundId: string) => Promise<void>;
 }) {
   const page = filters.page || 1;
   const pageSize = filters.pageSize || 50;
@@ -842,7 +1052,7 @@ function History({
         />
       ) : null}
 
-      <div className="split">
+      <div className="history-table-only">
         <section className="panel">
           <form className="toolbar" onSubmit={applyFilters}>
             <label className="field">
@@ -961,18 +1171,6 @@ function History({
           </div>
         </section>
 
-        <JobDetailPane
-          event={selectedEvent}
-          isLoadingDetail={!!selectedEvent && loadingDetailId === selectedEvent.id}
-          downloadResumeFile={downloadResumeFile}
-          downloadingEventId={downloadingEventId}
-          updateApplication={updateApplication}
-          openManualEdit={openManualEdit}
-          requestDeleteResumeHistory={requestDeleteResumeHistory}
-          addInterviewRound={addInterviewRound}
-          updateInterviewRound={updateInterviewRound}
-          deleteInterviewRound={deleteInterviewRound}
-        />
       </div>
     </div>
   );
@@ -1055,6 +1253,30 @@ function buildManualPayload(state: ManualFormState): ManualResumeEventInput {
   };
 }
 
+const MAX_MANUAL_RESUME_BYTES = 6 * 1024 * 1024;
+const DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+
+function readResumeFile(file: File): Promise<NonNullable<ManualResumeEventInput["resumeFile"]>> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("Could not read the selected resume."));
+    reader.onload = () => {
+      const result = String(reader.result || "");
+      const base64 = result.slice(result.indexOf(",") + 1);
+      if (!base64) {
+        reject(new Error("The selected resume is empty."));
+        return;
+      }
+      resolve({
+        filename: file.name,
+        mimeType: file.type || DOCX_MIME,
+        base64,
+      });
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
 function ManualResumeHistoryForm({
   mode,
   event,
@@ -1069,11 +1291,17 @@ function ManualResumeHistoryForm({
   onUpdate: (id: string, payload: ManualResumeEventInput) => Promise<void>;
 }) {
   const [state, setState] = useState<ManualFormState>(() => manualFormState(event));
+  const [resumeFile, setResumeFile] = useState<File | null>(null);
+  const [fileError, setFileError] = useState("");
   const [saving, setSaving] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const eventId = event?.id || "";
 
   useEffect(() => {
     setState(manualFormState(event));
+    setResumeFile(null);
+    setFileError("");
+    if (fileInputRef.current) fileInputRef.current.value = "";
   }, [eventId]);
 
   function updateField<K extends keyof ManualFormState>(key: K, value: ManualFormState[K]) {
@@ -1082,11 +1310,15 @@ function ManualResumeHistoryForm({
 
   async function submit(formEvent: FormEvent<HTMLFormElement>) {
     formEvent.preventDefault();
+    setFileError("");
     setSaving(true);
     try {
       const payload = buildManualPayload(state);
+      if (resumeFile) payload.resumeFile = await readResumeFile(resumeFile);
       if (mode === "edit" && event) await onUpdate(event.id, payload);
       else await onCreate(payload);
+    } catch (error) {
+      setFileError(error instanceof Error ? error.message : "Could not attach the selected resume.");
     } finally {
       setSaving(false);
     }
@@ -1097,7 +1329,7 @@ function ManualResumeHistoryForm({
       <div className="card-head">
         <div>
           <h3>{mode === "edit" ? "Edit resume history" : "Add resume history"}</h3>
-          <span className="faint">Manual records are stored without a DOCX file unless one was synced from the extension.</span>
+          <span className="faint">Attach the DOCX used for this application so it can be previewed and downloaded later.</span>
         </div>
         <button className="button ghost compact" type="button" onClick={onCancel}>
           Cancel
@@ -1127,8 +1359,40 @@ function ManualResumeHistoryForm({
           <input className="input" type="datetime-local" value={state.appliedAt} onChange={(change) => updateField("appliedAt", change.target.value)} />
         </label>
         <label className="field">
+          Resume file
+          <input
+            ref={fileInputRef}
+            className="input manual-resume-file-input"
+            type="file"
+            accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            onChange={(change) => {
+              const file = change.target.files?.[0] || null;
+              setFileError("");
+              if (file && !file.name.toLowerCase().endsWith(".docx")) {
+                setResumeFile(null);
+                setFileError("Select a DOCX resume.");
+                change.target.value = "";
+                return;
+              }
+              if (file && file.size > MAX_MANUAL_RESUME_BYTES) {
+                setResumeFile(null);
+                setFileError("Resume file must be 6 MB or smaller.");
+                change.target.value = "";
+                return;
+              }
+              setResumeFile(file);
+              if (file) updateField("resumeFilename", file.name);
+            }}
+          />
+        </label>
+        <label className="field">
           Resume filename
-          <input className="input" placeholder="Optional" value={state.resumeFilename} onChange={(change) => updateField("resumeFilename", change.target.value)} />
+          <input
+            className="input"
+            placeholder="Generated when left blank"
+            value={state.resumeFilename}
+            onChange={(change) => updateField("resumeFilename", change.target.value)}
+          />
         </label>
         <label className="field">
           Job URL
@@ -1154,6 +1418,7 @@ function ManualResumeHistoryForm({
           Job description
           <textarea className="textarea" rows={5} value={state.jobDescription} onChange={(change) => updateField("jobDescription", change.target.value)} />
         </label>
+        {fileError ? <p className="error manual-history-wide" role="alert">{fileError}</p> : null}
         <div className="manual-history-actions">
           <button className="button" type="submit" disabled={saving}>
             {saving ? "Saving..." : mode === "edit" ? "Save changes" : "Add history"}
@@ -1175,9 +1440,8 @@ function JobDetailPane({
   updateApplication,
   openManualEdit,
   requestDeleteResumeHistory,
-  addInterviewRound,
-  updateInterviewRound,
-  deleteInterviewRound,
+  addApplicationEvent,
+  editApplicationEvent,
 }: {
   event: ResumeEventDto | null;
   isLoadingDetail: boolean;
@@ -1186,9 +1450,8 @@ function JobDetailPane({
   updateApplication: (id: string, patch: UpdateApplicationInput) => Promise<void>;
   openManualEdit: (event: ResumeEventDto) => void;
   requestDeleteResumeHistory: (event: ResumeEventDto) => void;
-  addInterviewRound: (eventId: string, payload: InterviewRoundPayload) => Promise<void>;
-  updateInterviewRound: (eventId: string, roundId: string, payload: Partial<InterviewRoundPayload>) => Promise<void>;
-  deleteInterviewRound: (eventId: string, roundId: string) => Promise<void>;
+  addApplicationEvent: (event: ResumeEventDto) => void;
+  editApplicationEvent: (event: ResumeEventDto, applicationEvent: ApplicationEventDto) => void;
 }) {
   const [recruiterName, setRecruiterName] = useState("");
   const [recruiterEmail, setRecruiterEmail] = useState("");
@@ -1207,9 +1470,9 @@ function JobDetailPane({
 
   if (!event) {
     return (
-      <aside className="panel detail-pane">
+      <div className="detail-pane">
         <p className="empty">Select a row to inspect the event.</p>
-      </aside>
+      </div>
     );
   }
 
@@ -1220,7 +1483,7 @@ function JobDetailPane({
   const notesDirty = notes !== (event.notes || "");
 
   return (
-    <aside className="panel detail-pane">
+    <div className="detail-pane">
       <div className="card-head">
         <div>
           <h3>{event.companyName || event.extractedCompanyName || "Unknown company"}</h3>
@@ -1320,6 +1583,16 @@ function JobDetailPane({
       </dl>
 
       <div className="card-body detail-section">
+        <div className="field-head-row">
+          <span className="field-label">Job description</span>
+          {event.jobDescription ? <CopyBtn value={event.jobDescription} title="Copy job description" /> : null}
+        </div>
+        <textarea className="textarea" readOnly rows={8} value={event.jobDescription || "No description captured."} />
+      </div>
+
+      <ResumePreview eventId={event.id} available={event.hasResumeFile} />
+
+      <div className="card-body detail-section">
         <div className="detail-section-head">
           <h4>Recruiter contact</h4>
           {contactDirty ? (
@@ -1338,7 +1611,7 @@ function JobDetailPane({
             </button>
           ) : null}
         </div>
-        <div className="form-grid">
+        <div className="form-grid recruiter-grid">
           <label className="field">
             Name
             <div className="copy-input-row">
@@ -1375,152 +1648,56 @@ function JobDetailPane({
         <textarea className="textarea" rows={4} placeholder="Salary range, who you spoke to, next steps..." value={notes} onChange={(change) => setNotes(change.target.value)} />
       </div>
 
-      <InterviewRounds
-        key={event.id}
-        event={event}
-        addInterviewRound={addInterviewRound}
-        updateInterviewRound={updateInterviewRound}
-        deleteInterviewRound={deleteInterviewRound}
+      <ApplicationEventsList
+        application={event}
+        onAdd={() => addApplicationEvent(event)}
+        onEdit={(applicationEvent) => editApplicationEvent(event, applicationEvent)}
       />
-
-      <div className="card-body">
-        <div className="field-head-row">
-          <span className="field-label">Job description</span>
-          {event.jobDescription ? <CopyBtn value={event.jobDescription} title="Copy job description" /> : null}
-        </div>
-        <textarea className="textarea" readOnly rows={8} value={event.jobDescription || "No description captured."} />
-      </div>
-    </aside>
+    </div>
   );
 }
 
-function InterviewRounds({
-  event,
-  addInterviewRound,
-  updateInterviewRound,
-  deleteInterviewRound,
+function ApplicationEventsList({
+  application,
+  onAdd,
+  onEdit,
 }: {
-  event: ResumeEventDto;
-  addInterviewRound: (eventId: string, payload: InterviewRoundPayload) => Promise<void>;
-  updateInterviewRound: (eventId: string, roundId: string, payload: Partial<InterviewRoundPayload>) => Promise<void>;
-  deleteInterviewRound: (eventId: string, roundId: string) => Promise<void>;
+  application: ResumeEventDto;
+  onAdd: () => void;
+  onEdit: (event: ApplicationEventDto) => void;
 }) {
-  const [newRoundType, setNewRoundType] = useState<InterviewRoundType>("SCREENING");
-  const [newScheduledAt, setNewScheduledAt] = useState("");
-  const [adding, setAdding] = useState(false);
-
-  async function submitNewRound(submit: FormEvent<HTMLFormElement>) {
-    submit.preventDefault();
-    setAdding(true);
-    try {
-      await addInterviewRound(event.id, {
-        roundType: newRoundType,
-        scheduledAt: fromDatetimeLocal(newScheduledAt),
-      });
-      setNewScheduledAt("");
-    } finally {
-      setAdding(false);
-    }
-  }
-
+  const events = [...application.applicationEvents].sort(
+    (left, right) => new Date(left.startAt).getTime() - new Date(right.startAt).getTime(),
+  );
   return (
     <div className="card-body detail-section">
       <div className="detail-section-head">
-        <h4>Interview rounds</h4>
-        <span className="faint">{event.interviewRounds.length}</span>
+        <h4>Events</h4>
+        <div className="detail-section-actions">
+          <span className="faint">{events.length}</span>
+          <button className="button secondary compact" type="button" onClick={onAdd}>+ Add event</button>
+        </div>
       </div>
-
-      {event.interviewRounds.length ? (
-        <div className="rounds-list">
-          {event.interviewRounds.map((round) => (
-            <InterviewRoundRow
-              key={round.id}
-              round={round}
-              updateRound={(payload) => void updateInterviewRound(event.id, round.id, payload)}
-              deleteRound={() => void deleteInterviewRound(event.id, round.id)}
-            />
+      {events.length ? (
+        <div className="schedule-detail-list">
+          {events.map((event) => (
+            <button className="schedule-detail-item application-event-row" type="button" key={event.id} onClick={() => onEdit(event)}>
+              <span>
+                <strong>{event.title}</strong>
+                <small>{formatEventType(event.roundType)} · {formatEventType(event.outcome)}</small>
+              </span>
+              <span>{new Date(event.startAt).toLocaleString()}</span>
+              {event.location ? <small>{event.location}</small> : null}
+            </button>
           ))}
         </div>
-      ) : (
-        <p className="faint">No interview rounds tracked yet.</p>
-      )}
-
-      <form className="round-form" onSubmit={submitNewRound}>
-        <select className="select" value={newRoundType} onChange={(change) => setNewRoundType(change.target.value as InterviewRoundType)}>
-          {INTERVIEW_ROUND_TYPES.map((roundType) => (
-            <option key={roundType} value={roundType}>
-              {ROUND_TYPE_LABELS[roundType]}
-            </option>
-          ))}
-        </select>
-        <input className="input" type="datetime-local" value={newScheduledAt} onChange={(change) => setNewScheduledAt(change.target.value)} />
-        <button className="button secondary compact" type="submit" disabled={adding}>
-          {adding ? "Adding..." : "+ Add round"}
-        </button>
-      </form>
+      ) : <p className="faint">No events for this application.</p>}
     </div>
   );
 }
 
-function InterviewRoundRow({
-  round,
-  updateRound,
-  deleteRound,
-}: {
-  round: InterviewRoundDto;
-  updateRound: (payload: Partial<InterviewRoundPayload>) => void;
-  deleteRound: () => void;
-}) {
-  const [roundNotes, setRoundNotes] = useState(round.notes || "");
-
-  useEffect(() => {
-    setRoundNotes(round.notes || "");
-  }, [round.id, round.notes]);
-
-  return (
-    <div className="round-item">
-      <div className="round-item-head">
-        <select className="select round-type" value={round.roundType} onChange={(change) => updateRound({ roundType: change.target.value as InterviewRoundType })}>
-          {INTERVIEW_ROUND_TYPES.map((roundType) => (
-            <option key={roundType} value={roundType}>
-              {ROUND_TYPE_LABELS[roundType]}
-            </option>
-          ))}
-        </select>
-        <select className="select round-outcome" value={round.outcome} onChange={(change) => updateRound({ outcome: change.target.value as InterviewOutcome })}>
-          {INTERVIEW_OUTCOMES.map((outcome) => (
-            <option key={outcome} value={outcome}>
-              {OUTCOME_LABELS[outcome]}
-            </option>
-          ))}
-        </select>
-        <button className="button danger compact" type="button" onClick={deleteRound} title="Delete round">
-          ✕
-        </button>
-      </div>
-      <div className="round-item-body">
-        <input
-          className="input"
-          type="datetime-local"
-          value={toDatetimeLocal(round.scheduledAt)}
-          onChange={(change) => updateRound({ scheduledAt: fromDatetimeLocal(change.target.value) })}
-        />
-        <input
-          className="input"
-          placeholder="Round notes..."
-          value={roundNotes}
-          onChange={(change) => setRoundNotes(change.target.value)}
-          onBlur={() => {
-            if (roundNotes !== (round.notes || "")) updateRound({ notes: roundNotes.trim() || null });
-          }}
-        />
-      </div>
-      <span className="cell-sub">
-        <span className={`badge ${OUTCOME_CLASS[round.outcome]}`}>{OUTCOME_LABELS[round.outcome]}</span>
-        {round.scheduledAt ? ` ${new Date(round.scheduledAt).toLocaleString()}` : " Not scheduled"}
-      </span>
-    </div>
-  );
+function formatEventType(value: string) {
+  return value.toLowerCase().replaceAll("_", " ").replace(/(^|\s)\S/g, (letter) => letter.toUpperCase());
 }
 
 function ResumeFileActions({
@@ -1611,7 +1788,7 @@ function ExtensionSetup({
         <div>
           <h1>Extension Setup</h1>
           <p className="sub">
-            Use API URL <strong className="mono">{import.meta.env.VITE_API_URL || "http://192.168.71.133:4001"}</strong> in the extension settings.
+            Use API URL <strong className="mono">{API_URL}</strong> in the extension settings.
           </p>
         </div>
       </div>
@@ -1680,31 +1857,28 @@ function Settings({ user }: { user: AuthUser | null }) {
           <p className="sub">Account and workspace configuration.</p>
         </div>
       </div>
-      <section className="panel" style={{ maxWidth: 560 }}>
-        <div className="card-head">
-          <h3>Account</h3>
-          {user?.role === "admin" ? <span className="badge green">admin</span> : <span className="badge gray">{user?.role}</span>}
-        </div>
-        <dl className="detail-rows">
-          <div className="detail-row">
-            <dt>Email</dt>
-            <dd>{user?.email}</dd>
+      <div className="settings-grid">
+        <section className="panel">
+          <div className="card-head">
+            <h3>Account</h3>
+            {user?.role === "admin" ? <span className="badge green">admin</span> : <span className="badge gray">{user?.role}</span>}
           </div>
-          <div className="detail-row">
-            <dt>Display name</dt>
-            <dd>{user?.displayName || <span className="faint">Not set</span>}</dd>
-          </div>
-          <div className="detail-row">
-            <dt>Role</dt>
-            <dd>{user?.role}</dd>
-          </div>
-        </dl>
-        {user?.role === "admin" ? (
-          <div className="card-body">
-            <p className="faint">Admin user management can be expanded from this protected area.</p>
-          </div>
-        ) : null}
-      </section>
+          <dl className="detail-rows">
+            <div className="detail-row">
+              <dt>Email</dt>
+              <dd>{user?.email}</dd>
+            </div>
+            <div className="detail-row">
+              <dt>Display name</dt>
+              <dd>{user?.displayName || <span className="faint">Not set</span>}</dd>
+            </div>
+            <div className="detail-row">
+              <dt>Role</dt>
+              <dd>{user?.role}</dd>
+            </div>
+          </dl>
+        </section>
+      </div>
     </div>
   );
 }

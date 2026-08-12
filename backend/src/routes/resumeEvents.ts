@@ -2,23 +2,28 @@ import { Router } from "express";
 import { Prisma } from "@prisma/client";
 import {
   applicationSubmittedSchema,
-  interviewRoundSchema,
+  createApplicationEventSchema,
   manualResumeEventSchema,
   resumeDownloadEventSchema,
   resumeEventQuerySchema,
   updateApplicationSchema,
-  updateInterviewRoundSchema,
+  updateApplicationEventSchema,
   normalizeCompanyMatchKey,
-  APPLICATION_STATUSES,
   type ApplicationStatus,
-  type InterviewRoundType,
-  type ResumeDownloadEventInput,
+  type ResumeFilePayload,
 } from "@rorex/shared";
 import { nanoid } from "nanoid";
 import { prisma } from "../db.js";
 import { requireAuth, requireExtensionAuth } from "../auth/middleware.js";
 import { buildResumeDocx } from "../utils/docxWriter.js";
+import { syncBoardItemToApplicationStatus } from "../utils/progressBoard.js";
 import { resumeEventDtoSelect, toResumeEventDto } from "../utils/resumeEvent.js";
+import {
+  createApplicationEvent,
+  deleteApplicationEvent,
+  toApplicationEventDto,
+  updateApplicationEvent,
+} from "../services/applicationEvents.js";
 import {
   buildTermMatchSql,
   buildWhereWithSearchIds,
@@ -32,18 +37,6 @@ import {
 const RESUME_DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 const MAX_RESUME_FILE_BYTES = 6 * 1024 * 1024;
 const MAX_SCREENSHOT_BYTES = 3 * 1024 * 1024;
-
-const TERMINAL_STATUSES: ApplicationStatus[] = ["OFFER", "REJECTED", "GHOSTED", "WITHDRAWN"];
-const ROUND_TYPE_STATUS: Partial<Record<InterviewRoundType, ApplicationStatus>> = {
-  SCREENING: "SCREENING",
-  HR: "HR_CALL",
-  TECHNICAL: "TECHNICAL",
-  FINAL: "FINAL",
-};
-
-function statusRank(status: ApplicationStatus) {
-  return APPLICATION_STATUSES.indexOf(status);
-}
 
 async function findSearchIds(
   userId: string,
@@ -104,12 +97,14 @@ function decodeScreenshot(file: { base64: string; mimeType: string } | undefined
   return { bytes, mimeType: file.mimeType, size: bytes.length };
 }
 
-function decodeResumeFile(file: ResumeDownloadEventInput["resumeFile"], fallbackFilename: string) {
+function decodeResumeFile(file: ResumeFilePayload | undefined, fallbackFilename: string) {
   if (!file) return null;
 
   const bytes = Buffer.from(file.base64, "base64");
-  if (!bytes.length) throw new Error("Resume file is empty.");
-  if (bytes.length > MAX_RESUME_FILE_BYTES) throw new Error("Resume file is too large.");
+  if (!bytes.length) throw Object.assign(new Error("Resume file is empty."), { status: 400 });
+  if (bytes.length > MAX_RESUME_FILE_BYTES) {
+    throw Object.assign(new Error("Resume file must be 6 MB or smaller."), { status: 400 });
+  }
 
   return {
     bytes,
@@ -355,6 +350,7 @@ resumeEventsRouter.post("/extension/resume-download", requireExtensionAuth, asyn
       },
       select: resumeEventDtoSelect,
     });
+    await syncBoardItemToApplicationStatus(userId, event.id, event.status);
 
     res.status(created ? 201 : 200).json({ event: toResumeEventDto(event), created });
   } catch (error) {
@@ -490,32 +486,44 @@ resumeEventsRouter.post("/resume-events", requireAuth, async (req, res, next) =>
     const input = manualResumeEventSchema.parse(req.body);
     const status = input.status || "APPLIED";
     const appliedAt = input.appliedAt ? new Date(input.appliedAt) : status === "APPLIED" ? new Date() : null;
-    const event = await prisma.tailoredResumeEvent.create({
-      data: {
-        userId: req.user!.id,
-        jobUrl: input.jobUrl || "",
-        jobDescription: input.jobDescription || "",
-        companyName: input.companyName,
-        jobTitle: input.jobTitle,
-        recruiterPhone: input.recruiterPhone || "",
-        recruiterName: input.recruiterName?.trim() || null,
-        recruiterEmail: input.recruiterEmail?.trim() || null,
-        status,
-        appliedAt,
-        statusUpdatedAt: new Date(),
-        notes: input.notes ?? null,
-        resumeFilename: input.resumeFilename?.trim() || defaultResumeFilename(input.companyName, input.jobTitle),
-        downloadId: null,
-        sourceEvent: "manual_entry",
-        extractedCompanyName: "",
-        extractedJobTitle: "",
-        keywords: [],
-        fromCache: false,
-        skippedDownload: true,
-        idempotencyKey: `manual:${nanoid()}`,
-        occurredAt: new Date(),
-      },
-      select: resumeEventDtoSelect,
+    const fallbackFilename = input.resumeFilename?.trim() || defaultResumeFilename(input.companyName, input.jobTitle);
+    const resumeFile = decodeResumeFile(input.resumeFile, fallbackFilename);
+    const event = await prisma.$transaction(async (tx) => {
+      const created = await tx.tailoredResumeEvent.create({
+        data: {
+          userId: req.user!.id,
+          jobUrl: input.jobUrl || "",
+          jobDescription: input.jobDescription || "",
+          companyName: input.companyName,
+          jobTitle: input.jobTitle,
+          recruiterPhone: input.recruiterPhone || "",
+          recruiterName: input.recruiterName?.trim() || null,
+          recruiterEmail: input.recruiterEmail?.trim() || null,
+          status,
+          appliedAt,
+          statusUpdatedAt: new Date(),
+          notes: input.notes ?? null,
+          resumeFilename: resumeFile?.filename || fallbackFilename,
+          ...(resumeFile ? {
+            resumeFile: resumeFile.bytes,
+            resumeMimeType: resumeFile.mimeType,
+            resumeFileSize: resumeFile.size,
+            resumeStoredAt: resumeFile.storedAt,
+          } : {}),
+          downloadId: null,
+          sourceEvent: "manual_entry",
+          extractedCompanyName: "",
+          extractedJobTitle: "",
+          keywords: [],
+          fromCache: false,
+          skippedDownload: true,
+          idempotencyKey: `manual:${nanoid()}`,
+          occurredAt: new Date(),
+        },
+        select: resumeEventDtoSelect,
+      });
+      await syncBoardItemToApplicationStatus(req.user!.id, created.id, created.status, tx);
+      return created;
     });
     res.status(201).json({ event: toResumeEventDto(event) });
   } catch (error) {
@@ -766,18 +774,23 @@ resumeEventsRouter.post("/extension/application-submitted", requireExtensionAuth
     // APPLIED is the baseline status; if the event has already moved to a later
     // pipeline stage, don't drag it back — just report the match.
     if (event.status !== "APPLIED") {
+      await syncBoardItemToApplicationStatus(userId, event.id, event.status);
       res.status(200).json({ matched: true, updated: false, eventId: event.id, status: event.status });
       return;
     }
 
-    const updated = await prisma.tailoredResumeEvent.update({
-      where: { id: event.id },
-      data: {
-        status: "APPLIED",
-        appliedAt: input.appliedAt ? new Date(input.appliedAt) : new Date(),
-        statusUpdatedAt: new Date(),
-      },
-      select: matchSelect,
+    const updated = await prisma.$transaction(async (tx) => {
+      const updatedEvent = await tx.tailoredResumeEvent.update({
+        where: { id: event.id },
+        data: {
+          status: "APPLIED",
+          appliedAt: input.appliedAt ? new Date(input.appliedAt) : new Date(),
+          statusUpdatedAt: new Date(),
+        },
+        select: matchSelect,
+      });
+      await syncBoardItemToApplicationStatus(userId, event.id, "APPLIED", tx);
+      return updatedEvent;
     });
     res.status(200).json({ matched: true, updated: true, eventId: updated.id, status: updated.status });
   } catch (error) {
@@ -814,11 +827,25 @@ resumeEventsRouter.patch("/resume-events/:id", requireAuth, async (req, res, nex
     if (input.recruiterEmail !== undefined) data.recruiterEmail = input.recruiterEmail;
     if (input.recruiterPhone !== undefined) data.recruiterPhone = input.recruiterPhone;
     if (input.resumeFilename !== undefined) data.resumeFilename = input.resumeFilename;
+    const resumeFile = decodeResumeFile(input.resumeFile, input.resumeFilename || "resume.docx");
+    if (resumeFile) {
+      data.resumeFilename = resumeFile.filename;
+      data.resumeFile = resumeFile.bytes;
+      data.resumeMimeType = resumeFile.mimeType;
+      data.resumeFileSize = resumeFile.size;
+      data.resumeStoredAt = resumeFile.storedAt;
+    }
 
-    const event = await prisma.tailoredResumeEvent.update({
-      where: { id: existing.id },
-      data,
-      select: resumeEventDtoSelect,
+    const event = await prisma.$transaction(async (tx) => {
+      const updatedEvent = await tx.tailoredResumeEvent.update({
+        where: { id: existing.id },
+        data,
+        select: resumeEventDtoSelect,
+      });
+      if (input.status !== undefined && input.status !== existing.status) {
+        await syncBoardItemToApplicationStatus(req.user!.id, existing.id, input.status, tx);
+      }
+      return updatedEvent;
     });
     res.json({ event: toResumeEventDto(event) });
   } catch (error) {
@@ -845,94 +872,47 @@ resumeEventsRouter.delete("/resume-events/:id", requireAuth, async (req, res, ne
   }
 });
 
-async function loadEventDto(eventId: string) {
-  const event = await prisma.tailoredResumeEvent.findUnique({
-    where: { id: eventId },
-    select: resumeEventDtoSelect,
-  });
-  return event ? toResumeEventDto(event) : null;
-}
-
-resumeEventsRouter.post("/resume-events/:id/interviews", requireAuth, async (req, res, next) => {
+resumeEventsRouter.post("/resume-events/:id/events", requireAuth, async (req, res, next) => {
   try {
     const id = String(req.params.id || "");
-    const input = interviewRoundSchema.parse(req.body);
-    const event = await prisma.tailoredResumeEvent.findFirst({
-      where: { id, userId: req.user!.id },
-      select: { id: true, status: true },
-    });
+    const input = createApplicationEventSchema.parse(req.body);
+    const event = await createApplicationEvent(req.user!.id, id, input);
     if (!event) {
       res.status(404).json({ error: "Resume event not found." });
       return;
     }
-
-    await prisma.interviewRound.create({
-      data: {
-        eventId: event.id,
-        roundType: input.roundType,
-        scheduledAt: input.scheduledAt ? new Date(input.scheduledAt) : null,
-        outcome: input.outcome,
-        notes: input.notes ?? null,
-      },
-    });
-
-    // Auto-bump the pipeline status forward (never backward, never out of a terminal state).
-    const bumpTo = ROUND_TYPE_STATUS[input.roundType];
-    if (bumpTo && !TERMINAL_STATUSES.includes(event.status) && statusRank(bumpTo) > statusRank(event.status)) {
-      await prisma.tailoredResumeEvent.update({
-        where: { id: event.id },
-        data: { status: bumpTo, statusUpdatedAt: new Date() },
-      });
-    }
-
-    res.status(201).json({ event: await loadEventDto(event.id) });
+    res.status(201).json({ applicationEvent: toApplicationEventDto(event) });
   } catch (error) {
     next(error);
   }
 });
 
-resumeEventsRouter.patch("/resume-events/:id/interviews/:roundId", requireAuth, async (req, res, next) => {
+resumeEventsRouter.patch("/resume-events/:id/events/:applicationEventId", requireAuth, async (req, res, next) => {
   try {
     const id = String(req.params.id || "");
-    const roundId = String(req.params.roundId || "");
-    const input = updateInterviewRoundSchema.parse(req.body);
-    const round = await prisma.interviewRound.findFirst({
-      where: { id: roundId, eventId: id, event: { userId: req.user!.id } },
-      select: { id: true },
-    });
-    if (!round) {
-      res.status(404).json({ error: "Interview round not found." });
+    const applicationEventId = String(req.params.applicationEventId || "");
+    const input = updateApplicationEventSchema.parse(req.body);
+    const event = await updateApplicationEvent(req.user!.id, id, applicationEventId, input);
+    if (!event) {
+      res.status(404).json({ error: "Application event not found." });
       return;
     }
-
-    const data: Prisma.InterviewRoundUpdateInput = {};
-    if (input.roundType !== undefined) data.roundType = input.roundType;
-    if (input.scheduledAt !== undefined) data.scheduledAt = input.scheduledAt ? new Date(input.scheduledAt) : null;
-    if (input.outcome !== undefined) data.outcome = input.outcome;
-    if (input.notes !== undefined) data.notes = input.notes;
-
-    await prisma.interviewRound.update({ where: { id: round.id }, data });
-    res.json({ event: await loadEventDto(id) });
+    res.json({ applicationEvent: toApplicationEventDto(event) });
   } catch (error) {
     next(error);
   }
 });
 
-resumeEventsRouter.delete("/resume-events/:id/interviews/:roundId", requireAuth, async (req, res, next) => {
+resumeEventsRouter.delete("/resume-events/:id/events/:applicationEventId", requireAuth, async (req, res, next) => {
   try {
     const id = String(req.params.id || "");
-    const roundId = String(req.params.roundId || "");
-    const round = await prisma.interviewRound.findFirst({
-      where: { id: roundId, eventId: id, event: { userId: req.user!.id } },
-      select: { id: true },
-    });
-    if (!round) {
-      res.status(404).json({ error: "Interview round not found." });
+    const applicationEventId = String(req.params.applicationEventId || "");
+    const deleted = await deleteApplicationEvent(req.user!.id, id, applicationEventId);
+    if (!deleted) {
+      res.status(404).json({ error: "Application event not found." });
       return;
     }
-
-    await prisma.interviewRound.delete({ where: { id: round.id } });
-    res.json({ event: await loadEventDto(id) });
+    res.status(204).send();
   } catch (error) {
     next(error);
   }

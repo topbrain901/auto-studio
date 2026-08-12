@@ -1,3 +1,6 @@
+import { existsSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import express from "express";
 import cors from "cors";
 import helmet from "helmet";
@@ -7,15 +10,29 @@ import { env } from "./config.js";
 import { appSecretsRouter } from "./routes/appSecrets.js";
 import { authRouter } from "./routes/auth.js";
 import { companyValidationRouter } from "./routes/companyValidation.js";
+import { calendarRouter } from "./routes/calendar.js";
 import { dashboardRouter } from "./routes/dashboard.js";
 import { extensionTokensRouter } from "./routes/extensionTokens.js";
+import { progressBoardRouter } from "./routes/progressBoard.js";
 import { resumeEventsRouter } from "./routes/resumeEvents.js";
 import { savedFiltersRouter } from "./routes/savedFilters.js";
+
+const currentDir = path.dirname(fileURLToPath(import.meta.url));
+const frontendDir = path.resolve(currentDir, "../public");
+const frontendIndex = path.join(frontendDir, "index.html");
 
 export function createApp() {
   const app = express();
 
-  app.use(helmet());
+  app.use(helmet({
+    contentSecurityPolicy: {
+      directives: {
+        "upgrade-insecure-requests": null,
+      },
+    },
+    crossOriginOpenerPolicy: false,
+    originAgentCluster: false,
+  }));
   app.use(
     cors({
       origin: true,
@@ -31,11 +48,24 @@ export function createApp() {
 
   app.use("/auth", authRouter);
   app.use("/", resumeEventsRouter);
+  app.use("/", progressBoardRouter);
+  app.use("/", calendarRouter);
   app.use("/dashboard", dashboardRouter);
   app.use("/extension-tokens", extensionTokensRouter);
   app.use("/extension/company-validation", companyValidationRouter);
   app.use("/saved-filters", savedFiltersRouter);
   app.use("/app-secrets", appSecretsRouter);
+
+  if (existsSync(frontendIndex)) {
+    app.use(express.static(frontendDir));
+    app.use((req, res, next) => {
+      if (req.method === "GET" && req.accepts("html")) {
+        res.sendFile(frontendIndex);
+        return;
+      }
+      next();
+    });
+  }
 
   app.use((req, res) => {
     res.status(404).json({ error: `Route not found: ${req.method} ${req.path}` });
@@ -48,7 +78,12 @@ export function createApp() {
     }
 
     const message = error instanceof Error ? error.message : "Unexpected server error.";
-    const status = message.includes("not found") ? 404 : 500;
+    const explicitStatus = typeof error === "object" && error && "status" in error
+      ? Number((error as { status?: unknown }).status)
+      : 0;
+    const status = explicitStatus >= 400 && explicitStatus <= 599
+      ? explicitStatus
+      : message.includes("not found") ? 404 : 500;
     if (status === 500) console.error(error);
     res.status(status).json({ error: message });
   });

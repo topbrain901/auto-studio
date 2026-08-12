@@ -1,0 +1,205 @@
+import { Prisma, type ApplicationStatus, type InterviewRoundType } from "@prisma/client";
+import type {
+  ApplicationEventDto,
+  CalendarEventDto,
+  CreateApplicationEventInput,
+  UpdateApplicationEventInput,
+} from "@rorex/shared";
+import { prisma } from "../db.js";
+import {
+  moveBoardItemToStage,
+  syncBoardItemToApplicationStatus,
+} from "../utils/progressBoard.js";
+
+const TERMINAL_STATUSES: ApplicationStatus[] = ["OFFER", "REJECTED", "GHOSTED", "WITHDRAWN"];
+const STATUS_ORDER: ApplicationStatus[] = [
+  "APPLIED",
+  "SCREENING",
+  "HR_CALL",
+  "TECHNICAL",
+  "FINAL",
+  "OFFER",
+  "REJECTED",
+  "GHOSTED",
+  "WITHDRAWN",
+];
+
+export const ROUND_TYPE_STATUS: Partial<Record<InterviewRoundType, ApplicationStatus>> = {
+  SCREENING: "SCREENING",
+  HR: "HR_CALL",
+  TECHNICAL: "TECHNICAL",
+  FINAL: "FINAL",
+};
+
+export const applicationEventSelect = {
+  id: true,
+  applicationId: true,
+  title: true,
+  roundType: true,
+  outcome: true,
+  startAt: true,
+  endAt: true,
+  isAllDay: true,
+  timeZone: true,
+  location: true,
+  notes: true,
+  createdAt: true,
+  updatedAt: true,
+} satisfies Prisma.ApplicationEventSelect;
+
+export type ApplicationEventForDto = Prisma.ApplicationEventGetPayload<{
+  select: typeof applicationEventSelect;
+}>;
+
+export function toApplicationEventDto(event: ApplicationEventForDto): ApplicationEventDto {
+  return {
+    id: event.id,
+    applicationId: event.applicationId,
+    title: event.title,
+    roundType: event.roundType,
+    outcome: event.outcome,
+    startAt: event.startAt.toISOString(),
+    endAt: event.endAt?.toISOString() ?? null,
+    isAllDay: event.isAllDay,
+    timeZone: event.timeZone,
+    location: event.location,
+    notes: event.notes,
+    createdAt: event.createdAt.toISOString(),
+    updatedAt: event.updatedAt.toISOString(),
+  };
+}
+
+function shouldAdvanceStatus(current: ApplicationStatus, roundType: InterviewRoundType) {
+  const next = ROUND_TYPE_STATUS[roundType];
+  if (!next || TERMINAL_STATUSES.includes(current)) return null;
+  return STATUS_ORDER.indexOf(next) > STATUS_ORDER.indexOf(current) ? next : null;
+}
+
+export async function createApplicationEvent(
+  userId: string,
+  applicationId: string,
+  input: CreateApplicationEventInput,
+  targetStageId?: string,
+) {
+  return prisma.$transaction(async (tx) => {
+    const application = await tx.tailoredResumeEvent.findFirst({
+      where: { id: applicationId, userId },
+      select: { id: true, status: true },
+    });
+    if (!application) return null;
+
+    if (targetStageId) {
+      const moved = await moveBoardItemToStage(userId, application.id, targetStageId, tx);
+      if (!moved) return null;
+    } else {
+      const nextStatus = shouldAdvanceStatus(application.status, input.roundType);
+      if (nextStatus) {
+        await tx.tailoredResumeEvent.update({
+          where: { id: application.id },
+          data: { status: nextStatus, statusUpdatedAt: new Date() },
+        });
+        await syncBoardItemToApplicationStatus(userId, application.id, nextStatus, tx);
+      } else {
+        await syncBoardItemToApplicationStatus(userId, application.id, application.status, tx);
+      }
+    }
+
+    return tx.applicationEvent.create({
+      data: {
+        userId,
+        applicationId: application.id,
+        title: input.title,
+        roundType: input.roundType,
+        outcome: input.outcome,
+        startAt: new Date(input.startAt),
+        endAt: input.endAt ? new Date(input.endAt) : null,
+        isAllDay: input.isAllDay,
+        timeZone: input.timeZone,
+        location: input.location ?? null,
+        notes: input.notes ?? null,
+      },
+      select: applicationEventSelect,
+    });
+  });
+}
+
+export async function updateApplicationEvent(
+  userId: string,
+  applicationId: string,
+  applicationEventId: string,
+  input: UpdateApplicationEventInput,
+) {
+  const event = await prisma.applicationEvent.findFirst({
+    where: {
+      id: applicationEventId,
+      applicationId,
+      userId,
+      application: { userId },
+    },
+    select: applicationEventSelect,
+  });
+  if (!event) return null;
+
+  const startAt = input.startAt ?? event.startAt.toISOString();
+  const endAt = input.endAt === undefined ? event.endAt?.toISOString() ?? null : input.endAt;
+  if (endAt && new Date(endAt) < new Date(startAt)) {
+    const error = new Error("End time must not be before start time.") as Error & { status?: number };
+    error.status = 400;
+    throw error;
+  }
+
+  return prisma.applicationEvent.update({
+    where: { id: event.id },
+    data: {
+      ...(input.title !== undefined ? { title: input.title } : {}),
+      ...(input.roundType !== undefined ? { roundType: input.roundType } : {}),
+      ...(input.outcome !== undefined ? { outcome: input.outcome } : {}),
+      ...(input.startAt !== undefined ? { startAt: new Date(input.startAt) } : {}),
+      ...(input.endAt !== undefined ? { endAt: input.endAt ? new Date(input.endAt) : null } : {}),
+      ...(input.isAllDay !== undefined ? { isAllDay: input.isAllDay } : {}),
+      ...(input.timeZone !== undefined ? { timeZone: input.timeZone } : {}),
+      ...(input.location !== undefined ? { location: input.location } : {}),
+      ...(input.notes !== undefined ? { notes: input.notes } : {}),
+    },
+    select: applicationEventSelect,
+  });
+}
+
+export async function deleteApplicationEvent(
+  userId: string,
+  applicationId: string,
+  applicationEventId: string,
+) {
+  const event = await prisma.applicationEvent.findFirst({
+    where: {
+      id: applicationEventId,
+      applicationId,
+      userId,
+      application: { userId },
+    },
+    select: { id: true },
+  });
+  if (!event) return false;
+  await prisma.applicationEvent.delete({ where: { id: event.id } });
+  return true;
+}
+
+export function applicationEventToCalendarEvent(
+  event: ApplicationEventForDto,
+  application: { id: string; companyName: string; jobTitle: string },
+): CalendarEventDto {
+  return {
+    id: event.id,
+    title: event.title,
+    roundType: event.roundType,
+    outcome: event.outcome,
+    startAt: event.startAt.toISOString(),
+    endAt: event.endAt?.toISOString() ?? null,
+    isAllDay: event.isAllDay,
+    timeZone: event.timeZone,
+    location: event.location,
+    notes: event.notes,
+    applicationId: application.id,
+    applicationLabel: [application.companyName, application.jobTitle].filter(Boolean).join(" — ") || "Application",
+  };
+}

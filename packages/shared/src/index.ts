@@ -41,6 +41,13 @@ export const screenshotPayloadSchema = z.object({
 });
 export type ScreenshotPayload = z.infer<typeof screenshotPayloadSchema>;
 
+export const resumeFilePayloadSchema = z.object({
+  filename: z.string().trim().min(1).max(240),
+  mimeType: z.string().trim().min(1).max(160).default("application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
+  base64: z.string().trim().min(1).max(8_500_000),
+});
+export type ResumeFilePayload = z.infer<typeof resumeFilePayloadSchema>;
+
 export const resumeDownloadEventSchema = z.object({
   jobUrl: z.string().url().or(z.string().trim().min(1)).optional().default(""),
   jobDescription: z.string().optional().default(""),
@@ -64,13 +71,7 @@ export const resumeDownloadEventSchema = z.object({
   // only after the user explicitly approves saving another job for the
   // same company.
   skipCompanyDuplicateCheck: z.boolean().optional().default(false),
-  resumeFile: z
-    .object({
-      filename: z.string().trim().min(1).max(240),
-      mimeType: z.string().trim().min(1).max(160).default("application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
-      base64: z.string().trim().min(1).max(8_500_000),
-    })
-    .optional(),
+  resumeFile: resumeFilePayloadSchema.optional(),
   jdScreenshot: z
     .object({
       mimeType: screenshotMimeSchema.default("image/jpeg"),
@@ -102,6 +103,15 @@ export const applicationStatusSchema = z.enum([
 export type ApplicationStatus = z.infer<typeof applicationStatusSchema>;
 export const APPLICATION_STATUSES = applicationStatusSchema.options;
 
+export const progressStageSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  status: applicationStatusSchema.nullable(),
+  position: z.number().int(),
+  isSystem: z.boolean(),
+});
+export type ProgressStageDto = z.infer<typeof progressStageSchema>;
+
 export const interviewRoundTypeSchema = z.enum(["SCREENING", "HR", "TECHNICAL", "FINAL", "OTHER"]);
 export type InterviewRoundType = z.infer<typeof interviewRoundTypeSchema>;
 export const INTERVIEW_ROUND_TYPES = interviewRoundTypeSchema.options;
@@ -109,6 +119,208 @@ export const INTERVIEW_ROUND_TYPES = interviewRoundTypeSchema.options;
 export const interviewOutcomeSchema = z.enum(["PENDING", "PASSED", "FAILED", "CANCELLED"]);
 export type InterviewOutcome = z.infer<typeof interviewOutcomeSchema>;
 export const INTERVIEW_OUTCOMES = interviewOutcomeSchema.options;
+
+export const applicationEventSchema = z.object({
+  id: z.string(),
+  applicationId: z.string(),
+  title: z.string(),
+  roundType: interviewRoundTypeSchema,
+  outcome: interviewOutcomeSchema,
+  startAt: z.string().datetime(),
+  endAt: z.string().datetime().nullable(),
+  isAllDay: z.boolean(),
+  timeZone: z.string(),
+  location: z.string().nullable(),
+  notes: z.string().nullable(),
+  createdAt: z.string().datetime(),
+  updatedAt: z.string().datetime(),
+});
+export type ApplicationEventDto = z.infer<typeof applicationEventSchema>;
+
+export const progressBoardEventSchema = z.object({
+  id: z.string(),
+  companyName: z.string(),
+  jobTitle: z.string(),
+  status: applicationStatusSchema,
+  resumeFilename: z.string(),
+  jobUrl: z.string(),
+  appliedAt: z.string().datetime().nullable(),
+  statusUpdatedAt: z.string().datetime().nullable(),
+});
+export type ProgressBoardEventDto = z.infer<typeof progressBoardEventSchema>;
+
+export const progressBoardItemSchema = z.object({
+  id: z.string(),
+  eventId: z.string(),
+  stageId: z.string(),
+  position: z.number().int(),
+  event: progressBoardEventSchema,
+  events: z.array(applicationEventSchema),
+});
+export type ProgressBoardItemDto = z.infer<typeof progressBoardItemSchema>;
+
+export const progressBoardResponseSchema = z.object({
+  stages: z.array(progressStageSchema),
+  items: z.array(progressBoardItemSchema),
+  pagination: z.record(z.string(), z.object({
+    page: z.number().int().positive(),
+    pageSize: z.number().int().positive(),
+    total: z.number().int().nonnegative(),
+    totalPages: z.number().int().nonnegative(),
+  })),
+});
+export type ProgressBoardResponse = z.infer<typeof progressBoardResponseSchema>;
+
+export const progressBoardCandidateSchema = progressBoardEventSchema.pick({
+  id: true,
+  companyName: true,
+  jobTitle: true,
+  status: true,
+  resumeFilename: true,
+});
+export type ProgressBoardCandidateDto = z.infer<typeof progressBoardCandidateSchema>;
+
+export const progressBoardCandidatesResponseSchema = z.object({
+  events: z.array(progressBoardCandidateSchema),
+});
+export type ProgressBoardCandidatesResponse = z.infer<typeof progressBoardCandidatesResponseSchema>;
+
+const queryBooleanSchema = z.preprocess((value) => {
+  if (value === "true") return true;
+  if (value === "false" || value === "" || value == null) return false;
+  return value;
+}, z.boolean());
+
+export const progressBoardQuerySchema = z.object({
+  stageId: z.string().trim().min(1).optional(),
+  q: z.string().trim().max(240).optional().default(""),
+  page: z.coerce.number().int().positive().optional().default(1),
+  pageSize: z.coerce.number().int().positive().max(50).optional().default(8),
+});
+export type ProgressBoardQuery = z.infer<typeof progressBoardQuerySchema>;
+
+export const progressBoardCandidatesQuerySchema = z.object({
+  q: z.string().trim().max(240).optional().default(""),
+  includeAdded: queryBooleanSchema.optional().default(false),
+});
+export type ProgressBoardCandidatesQuery = z.infer<typeof progressBoardCandidatesQuerySchema>;
+
+export const createProgressBoardItemSchema = z.object({
+  eventId: z.string().trim().min(1),
+});
+export type CreateProgressBoardItemInput = z.infer<typeof createProgressBoardItemSchema>;
+
+export const moveProgressBoardItemSchema = z.object({
+  stageId: z.string().trim().min(1),
+  position: z.number().int().nonnegative().optional(),
+});
+export type MoveProgressBoardItemInput = z.infer<typeof moveProgressBoardItemSchema>;
+
+export const createProgressStageSchema = z.object({
+  name: z.string().trim().min(1).max(120),
+  afterStageId: z.string().trim().min(1).optional(),
+});
+export type CreateProgressStageInput = z.infer<typeof createProgressStageSchema>;
+
+export const updateProgressStageSchema = z.object({
+  name: z.string().trim().min(1).max(120),
+});
+export type UpdateProgressStageInput = z.infer<typeof updateProgressStageSchema>;
+
+const applicationEventFieldsSchema = z.object({
+  title: z.string().trim().min(1).max(200),
+  roundType: interviewRoundTypeSchema,
+  outcome: interviewOutcomeSchema.optional(),
+  startAt: z.string().datetime(),
+  endAt: z.string().datetime().nullable().optional(),
+  isAllDay: z.boolean().optional(),
+  timeZone: z.string().trim().min(1).max(120).optional(),
+  location: z.string().trim().max(500).nullable().optional(),
+  notes: z.string().max(20_000).nullable().optional(),
+});
+
+export const createApplicationEventSchema = applicationEventFieldsSchema.extend({
+  outcome: interviewOutcomeSchema.default("PENDING"),
+  isAllDay: z.boolean().default(false),
+  timeZone: z.string().trim().min(1).max(120).default("UTC"),
+}).superRefine((input, context) => {
+  if (input.endAt && new Date(input.endAt) < new Date(input.startAt)) {
+    context.addIssue({
+      code: "custom",
+      path: ["endAt"],
+      message: "End time must not be before start time.",
+    });
+  }
+});
+export type CreateApplicationEventInput = z.infer<typeof createApplicationEventSchema>;
+
+export const updateApplicationEventSchema = applicationEventFieldsSchema.partial().refine(
+  (input) => Object.keys(input).length > 0,
+  { message: "At least one event field is required." },
+);
+export type UpdateApplicationEventInput = z.infer<typeof updateApplicationEventSchema>;
+
+export const calendarRangeQuerySchema = z.object({
+  start: z.string().datetime(),
+  end: z.string().datetime(),
+}).refine((input) => new Date(input.end) > new Date(input.start), {
+  message: "Calendar range end must be after start.",
+  path: ["end"],
+});
+export type CalendarRangeQuery = z.infer<typeof calendarRangeQuerySchema>;
+
+export const calendarEventSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  roundType: interviewRoundTypeSchema,
+  outcome: interviewOutcomeSchema,
+  startAt: z.string().datetime(),
+  endAt: z.string().datetime().nullable(),
+  isAllDay: z.boolean(),
+  timeZone: z.string(),
+  location: z.string().nullable(),
+  notes: z.string().nullable(),
+  applicationId: z.string(),
+  applicationLabel: z.string(),
+});
+export type CalendarEventDto = z.infer<typeof calendarEventSchema>;
+
+const calendarEventFieldsSchema = z.object({
+  title: z.string().trim().min(1).max(200),
+  roundType: interviewRoundTypeSchema,
+  outcome: interviewOutcomeSchema.optional(),
+  startAt: z.string().datetime(),
+  endAt: z.string().datetime().nullable().optional(),
+  isAllDay: z.boolean().optional(),
+  timeZone: z.string().trim().min(1).max(120).optional(),
+  location: z.string().trim().max(500).nullable().optional(),
+  notes: z.string().max(20_000).nullable().optional(),
+  applicationId: z.string().trim().min(1),
+  targetStageId: z.string().trim().min(1).optional(),
+});
+
+export const calendarEventInputSchema = calendarEventFieldsSchema.extend({
+  outcome: interviewOutcomeSchema.default("PENDING"),
+  isAllDay: z.boolean().default(false),
+  timeZone: z.string().trim().min(1).max(120).default("UTC"),
+}).superRefine((input, context) => {
+  if (input.endAt && new Date(input.endAt) < new Date(input.startAt)) {
+    context.addIssue({
+      code: "custom",
+      path: ["endAt"],
+      message: "End time must not be before start time.",
+    });
+  }
+});
+export type CalendarEventInput = z.infer<typeof calendarEventInputSchema>;
+
+export const updateCalendarEventSchema = calendarEventFieldsSchema.omit({
+  applicationId: true,
+  targetStageId: true,
+}).partial().refine((input) => Object.keys(input).length > 0, {
+  message: "At least one calendar event field is required.",
+});
+export type UpdateCalendarEventInput = z.infer<typeof updateCalendarEventSchema>;
 
 export const applicationSubmittedSchema = z.object({
   idempotencyKey: z.string().trim().min(1).optional(),
@@ -131,6 +343,7 @@ export const updateApplicationSchema = z.object({
   recruiterEmail: z.string().trim().max(320).nullable().optional(),
   recruiterPhone: z.string().trim().max(64).optional(),
   resumeFilename: z.string().trim().min(1).max(240).optional(),
+  resumeFile: resumeFilePayloadSchema.optional(),
 });
 export type UpdateApplicationInput = z.infer<typeof updateApplicationSchema>;
 
@@ -146,35 +359,9 @@ export const manualResumeEventSchema = z.object({
   appliedAt: z.string().datetime().nullable().optional(),
   notes: z.string().max(20000).nullable().optional(),
   resumeFilename: z.string().trim().min(1).max(240).optional(),
+  resumeFile: resumeFilePayloadSchema.optional(),
 });
 export type ManualResumeEventInput = z.infer<typeof manualResumeEventSchema>;
-
-export const interviewRoundSchema = z.object({
-  roundType: interviewRoundTypeSchema,
-  scheduledAt: z.string().datetime().nullable().optional(),
-  outcome: interviewOutcomeSchema.optional().default("PENDING"),
-  notes: z.string().max(20000).nullable().optional(),
-});
-export type InterviewRoundInput = z.infer<typeof interviewRoundSchema>;
-
-export const updateInterviewRoundSchema = z.object({
-  roundType: interviewRoundTypeSchema.optional(),
-  scheduledAt: z.string().datetime().nullable().optional(),
-  outcome: interviewOutcomeSchema.optional(),
-  notes: z.string().max(20000).nullable().optional(),
-});
-export type UpdateInterviewRoundInput = z.infer<typeof updateInterviewRoundSchema>;
-
-export type InterviewRoundDto = {
-  id: string;
-  eventId: string;
-  roundType: InterviewRoundType;
-  scheduledAt: string | null;
-  outcome: InterviewOutcome;
-  notes: string | null;
-  createdAt: string;
-  updatedAt: string;
-};
 
 export const resumeEventQuerySchema = z.object({
   q: z.string().optional(),
@@ -256,7 +443,7 @@ export type ResumeEventDto = {
   appliedAt: string | null;
   statusUpdatedAt: string | null;
   notes: string | null;
-  interviewRounds: InterviewRoundDto[];
+  applicationEvents: ApplicationEventDto[];
   resumeFilename: string;
   downloadId: string | null;
   sourceEvent: string;

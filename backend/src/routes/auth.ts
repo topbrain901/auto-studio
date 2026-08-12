@@ -4,6 +4,7 @@ import { prisma } from "../db.js";
 import { hashPassword, verifyPassword } from "../auth/password.js";
 import { issueRefreshToken, revokeRefreshToken, rotateRefreshToken, signAccessToken } from "../auth/jwt.js";
 import { requireAuth } from "../auth/middleware.js";
+import { ensureBuiltInProgressStages } from "../utils/progressBoard.js";
 
 const REFRESH_COOKIE = "rorex_refresh";
 
@@ -46,6 +47,7 @@ authRouter.post("/register", async (req, res, next) => {
         role: userCount === 0 ? "admin" : "user",
       },
     });
+    await ensureBuiltInProgressStages(user.id);
     const refresh = await issueRefreshToken(user.id);
     const accessToken = await signAccessToken({ sub: user.id, email: user.email, role: user.role });
     setRefreshCookie(res, refresh.token, refresh.expiresAt);

@@ -1,5 +1,9 @@
 import type {
+  ApplicationEventDto,
+  ApplicationStatus,
   AuthUser,
+  CalendarEventDto,
+  CalendarEventInput,
   DashboardStatsDto,
   InterviewOutcome,
   InterviewRoundType,
@@ -9,17 +13,81 @@ import type {
   UpdateApplicationInput,
 } from "@rorex/shared";
 
-export type InterviewRoundPayload = {
+export type ProgressBoardEvent = Partial<ResumeEventDto> & {
+  id: string;
+  companyName: string | null;
+  jobTitle: string | null;
+  status: ApplicationStatus;
+  resumeFilename: string;
+};
+
+export type ProgressStage = {
+  id: string;
+  name: string;
+  status: ApplicationStatus | null;
+  position: number;
+  isSystem: boolean;
+};
+
+export type ProgressBoardItem = {
+  id: string;
+  eventId: string;
+  stageId: string;
+  position: number;
+  event: ProgressBoardEvent;
+  events: ApplicationEventDto[];
+};
+
+export type ProgressBoardResponse = {
+  stages: ProgressStage[];
+  items: ProgressBoardItem[];
+  pagination: Record<string, {
+    page: number;
+    pageSize: number;
+    total: number;
+    totalPages: number;
+  }>;
+};
+
+export type ProgressCandidate = {
+  id: string;
+  companyName: string | null;
+  jobTitle: string | null;
+  status: ApplicationStatus;
+  resumeFilename: string;
+};
+
+export type ApplicationEventPayload = {
+  title: string;
   roundType: InterviewRoundType;
-  scheduledAt?: string | null;
   outcome?: InterviewOutcome;
+  startAt: string;
+  endAt?: string | null;
+  isAllDay?: boolean;
+  timeZone?: string;
+  location?: string | null;
   notes?: string | null;
 };
 
-const API_URL = import.meta.env.VITE_API_URL || "http://192.168.71.133:4001";
+export type { CalendarEventDto, CalendarEventInput };
+export type { ApplicationEventDto };
+
+const defaultApiUrl =
+  typeof window === "undefined"
+    ? "http://localhost:4001"
+    : `${window.location.protocol}//${window.location.hostname}:4001`;
+
+export const API_URL =
+  import.meta.env.PROD && typeof window !== "undefined"
+    ? window.location.origin
+    : import.meta.env.VITE_API_URL || defaultApiUrl;
 const ACCESS_TOKEN_KEY = "rorex_access_token";
 
-export type ApiError = Error & { status?: number };
+export type ApiError = Error & {
+  status?: number;
+  requiresReconnect?: boolean;
+  connectionCount?: number;
+};
 
 export function getAccessToken() {
   if (typeof window === "undefined") return "";
@@ -49,6 +117,8 @@ export async function apiFetch<T>(path: string, options: RequestInit = {}): Prom
     const body = await response.json().catch(() => ({}));
     const error = new Error(body.error || `Request failed with ${response.status}`) as ApiError;
     error.status = response.status;
+    error.requiresReconnect = body.requiresReconnect;
+    error.connectionCount = body.connectionCount;
     throw error;
   }
   if (response.status === 204) return undefined as T;
@@ -134,18 +204,57 @@ export const api = {
   updateEvent: (id: string, body: UpdateApplicationInput) =>
     apiFetch<{ event: ResumeEventDto }>(`/resume-events/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
   deleteEvent: (id: string) => apiFetch<void>(`/resume-events/${id}`, { method: "DELETE" }),
-  createInterviewRound: (eventId: string, body: InterviewRoundPayload) =>
-    apiFetch<{ event: ResumeEventDto }>(`/resume-events/${eventId}/interviews`, {
+  createApplicationEvent: (applicationId: string, body: ApplicationEventPayload) =>
+    apiFetch<{ applicationEvent: ApplicationEventDto }>(`/resume-events/${applicationId}/events`, {
       method: "POST",
       body: JSON.stringify(body),
     }),
-  updateInterviewRound: (eventId: string, roundId: string, body: Partial<InterviewRoundPayload>) =>
-    apiFetch<{ event: ResumeEventDto }>(`/resume-events/${eventId}/interviews/${roundId}`, {
+  updateApplicationEvent: (applicationId: string, applicationEventId: string, body: Partial<ApplicationEventPayload>) =>
+    apiFetch<{ applicationEvent: ApplicationEventDto }>(`/resume-events/${applicationId}/events/${applicationEventId}`, {
       method: "PATCH",
       body: JSON.stringify(body),
     }),
-  deleteInterviewRound: (eventId: string, roundId: string) =>
-    apiFetch<{ event: ResumeEventDto }>(`/resume-events/${eventId}/interviews/${roundId}`, { method: "DELETE" }),
+  deleteApplicationEvent: (applicationId: string, applicationEventId: string) =>
+    apiFetch<void>(`/resume-events/${applicationId}/events/${applicationEventId}`, { method: "DELETE" }),
+  progressBoard: (filters: { stageId?: string; q?: string; page?: number; pageSize?: number } = {}) =>
+    apiFetch<ProgressBoardResponse>(`/progress-board?${queryString(filters)}`),
+  progressCandidates: (q = "", includeAdded = false) =>
+    apiFetch<{ events: ProgressCandidate[] }>(
+      `/progress-board/candidates?${new URLSearchParams({ q, includeAdded: String(includeAdded) })}`,
+    ),
+  addProgressItem: (eventId: string) =>
+    apiFetch<{ item: ProgressBoardItem }>("/progress-board/items", {
+      method: "POST",
+      body: JSON.stringify({ eventId }),
+    }),
+  moveProgressItem: (itemId: string, body: { stageId: string; position?: number }) =>
+    apiFetch<{ item: ProgressBoardItem }>(`/progress-board/items/${itemId}`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    }),
+  deleteProgressItem: (itemId: string) =>
+    apiFetch<void>(`/progress-board/items/${itemId}`, { method: "DELETE" }),
+  createProgressStage: (body: { name: string; afterStageId?: string }) =>
+    apiFetch<{ stage: ProgressStage }>("/progress-board/stages", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  updateProgressStage: (stageId: string, body: { name?: string; position?: number }) =>
+    apiFetch<{ stage: ProgressStage }>(`/progress-board/stages/${stageId}`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    }),
+  deleteProgressStage: (stageId: string) =>
+    apiFetch<void>(`/progress-board/stages/${stageId}`, { method: "DELETE" }),
+  calendarEvents: (start: string, end: string) =>
+    apiFetch<{ events: CalendarEventDto[] }>(
+      `/calendar/events?${new URLSearchParams({ start, end })}`,
+    ),
+  createCalendarEvent: (body: CalendarEventInput) =>
+    apiFetch<{ applicationEventId: string }>("/calendar/events", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
   downloadResumeFile: downloadResumeEventFile,
   savedFilters: () => apiFetch<{ filters: Array<{ id: string; name: string; filters: Partial<ResumeEventQuery> }> }>("/saved-filters"),
   createSavedFilter: (name: string, filters: Partial<ResumeEventQuery>) =>

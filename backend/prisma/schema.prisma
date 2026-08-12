@@ -47,28 +47,31 @@ model AppSecret {
 }
 
 model User {
-  id                 String               @id @default(cuid())
-  email              String               @unique
+  id                 String                @id @default(cuid())
+  email              String                @unique
   passwordHash       String
   displayName        String?
-  role               UserRole             @default(user)
-  createdAt          DateTime             @default(now())
-  updatedAt          DateTime             @updatedAt
+  role               UserRole              @default(user)
+  createdAt          DateTime              @default(now())
+  updatedAt          DateTime              @updatedAt
   refreshTokens      RefreshToken[]
   extensionApiTokens ExtensionApiToken[]
   resumeEvents       TailoredResumeEvent[]
   savedFilters       SavedFilter[]
   companyValidations CompanyValidation[]
+  progressStages     ProgressStage[]
+  progressBoardItems ProgressBoardItem[]
+  applicationEvents  ApplicationEvent[]
 }
 
 model RefreshToken {
-  id        String   @id @default(cuid())
-  tokenHash String   @unique
+  id        String    @id @default(cuid())
+  tokenHash String    @unique
   userId    String
   expiresAt DateTime
   revokedAt DateTime?
-  createdAt DateTime @default(now())
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime  @default(now())
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
   @@index([expiresAt])
@@ -90,27 +93,27 @@ model ExtensionApiToken {
 }
 
 model TailoredResumeEvent {
-  id                   String   @id @default(cuid())
+  id                   String             @id @default(cuid())
   userId               String
-  jobUrl               String   @default("")
-  jobDescription       String   @default("")
-  companyName          String   @default("")
-  jobTitle             String   @default("")
-  recruiterPhone       String   @default("")
+  jobUrl               String             @default("")
+  jobDescription       String             @default("")
+  companyName          String             @default("")
+  jobTitle             String             @default("")
+  recruiterPhone       String             @default("")
   recruiterName        String?
   recruiterEmail       String?
-  status               ApplicationStatus @default(APPLIED)
+  status               ApplicationStatus  @default(APPLIED)
   appliedAt            DateTime?
   statusUpdatedAt      DateTime?
-  notes                String?  @db.Text
+  notes                String?            @db.Text
   resumeFilename       String
   downloadId           String?
   sourceEvent          String
-  extractedCompanyName String   @default("")
-  extractedJobTitle    String   @default("")
-  keywords             String[] @default([])
-  fromCache            Boolean  @default(false)
-  skippedDownload      Boolean  @default(false)
+  extractedCompanyName String             @default("")
+  extractedJobTitle    String             @default("")
+  keywords             String[]           @default([])
+  fromCache            Boolean            @default(false)
+  skippedDownload      Boolean            @default(false)
   resumeFile           Bytes?
   resumeMimeType       String?
   resumeFileSize       Int?
@@ -123,11 +126,12 @@ model TailoredResumeEvent {
   resumeScreenshotMime String?
   resumeScreenshotSize Int?
   idempotencyKey       String
-  occurredAt           DateTime @default(now())
-  createdAt            DateTime @default(now())
-  updatedAt            DateTime @updatedAt
-  user                 User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  interviewRounds      InterviewRound[]
+  occurredAt           DateTime           @default(now())
+  createdAt            DateTime           @default(now())
+  updatedAt            DateTime           @updatedAt
+  user                 User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  applicationEvents    ApplicationEvent[]
+  progressBoardItem    ProgressBoardItem?
 
   @@unique([userId, idempotencyKey])
   @@index([userId, createdAt])
@@ -137,18 +141,57 @@ model TailoredResumeEvent {
   @@index([recruiterPhone])
 }
 
-model InterviewRound {
-  id          String              @id @default(cuid())
-  eventId     String
-  roundType   InterviewRoundType
-  scheduledAt DateTime?
-  outcome     InterviewOutcome    @default(PENDING)
-  notes       String?             @db.Text
-  createdAt   DateTime            @default(now())
-  updatedAt   DateTime            @updatedAt
-  event       TailoredResumeEvent @relation(fields: [eventId], references: [id], onDelete: Cascade)
+model ProgressStage {
+  id        String              @id @default(cuid())
+  userId    String
+  name      String
+  status    ApplicationStatus?
+  position  Int
+  isSystem  Boolean             @default(false)
+  createdAt DateTime            @default(now())
+  updatedAt DateTime            @updatedAt
+  user      User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  items     ProgressBoardItem[]
 
-  @@index([eventId])
+  @@unique([userId, status])
+  @@index([userId, position])
+}
+
+model ProgressBoardItem {
+  id        String              @id @default(cuid())
+  userId    String
+  eventId   String              @unique
+  stageId   String
+  position  Int
+  createdAt DateTime            @default(now())
+  updatedAt DateTime            @updatedAt
+  user      User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  event     TailoredResumeEvent @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  stage     ProgressStage       @relation(fields: [stageId], references: [id], onDelete: Restrict)
+
+  @@index([userId, stageId, position])
+}
+
+model ApplicationEvent {
+  id            String              @id @default(cuid())
+  userId        String
+  applicationId String
+  title         String
+  roundType     InterviewRoundType  @default(OTHER)
+  outcome       InterviewOutcome    @default(PENDING)
+  startAt       DateTime
+  endAt         DateTime?
+  isAllDay      Boolean             @default(false)
+  timeZone      String              @default("UTC")
+  location      String?
+  notes         String?             @db.Text
+  createdAt     DateTime            @default(now())
+  updatedAt     DateTime            @updatedAt
+  user          User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  application   TailoredResumeEvent @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+
+  @@index([userId, startAt])
+  @@index([applicationId, startAt])
 }
 
 model CompanyValidation {

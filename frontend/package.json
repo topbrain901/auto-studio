@@ -9,10 +9,16 @@
     "start": "vite preview --host 0.0.0.0 --port 3000",
     "lint": "tsc -p tsconfig.json --noEmit",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "vitest run --passWithNoTests"
+    "test": "vitest run --passWithNoTests --exclude dist/**"
   },
   "dependencies": {
+    "@dnd-kit/core": "^6.3.1",
+    "@fullcalendar/daygrid": "^6.1.21",
+    "@fullcalendar/interaction": "^6.1.21",
+    "@fullcalendar/react": "^6.1.21",
+    "@fullcalendar/timegrid": "^6.1.21",
     "@rorex/shared": "file:../packages/shared",
+    "docx-preview": "^0.4.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "react-router-dom": "^7.10.1",
@@ -22,6 +28,7 @@
     "@types/node": "^24.10.1",
     "@types/react": "^19.2.7",
     "@types/react-dom": "^19.2.3",
+    "@vitejs/plugin-react": "5.1.4",
     "typescript": "^5.9.3",
     "vite": "^7.2.7",
     "vitest": "^4.0.14"

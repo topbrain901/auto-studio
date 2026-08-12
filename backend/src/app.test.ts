@@ -32,4 +32,22 @@ describe("Rorex API app", () => {
     const { createApp } = await import("./app.js");
     await request(createApp()).get("/extension/company-search?q=acme").expect(401);
   });
+
+  it("requires authentication for progress board data", async () => {
+    const { createApp } = await import("./app.js");
+    await request(createApp()).get("/progress-board").expect(401);
+    await request(createApp()).get("/progress-board/candidates?q=acme").expect(401);
+  });
+
+  it("requires authentication for application events", async () => {
+    const { createApp } = await import("./app.js");
+    await request(createApp()).post("/resume-events/event-1/events").send({}).expect(401);
+  });
+
+  it("requires authentication for calendar data", async () => {
+    const { createApp } = await import("./app.js");
+    await request(createApp())
+      .get("/calendar/events?start=2026-08-01T00:00:00.000Z&end=2026-09-01T00:00:00.000Z")
+      .expect(401);
+  });
 });

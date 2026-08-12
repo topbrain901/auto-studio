@@ -14,7 +14,7 @@ const devDefaults =
     : {
         API_HOST: "0.0.0.0",
         API_PORT: "4001",
-        DATABASE_URL: "postgresql://rorex:rorex@localhost:5432/rorex?schema=public",
+        DATABASE_URL: "postgresql://postgres:postgres@localhost:5432/postgres?schema=rorex",
         JWT_ACCESS_SECRET: "local-development-access-secret-change-before-production",
         JWT_REFRESH_SECRET: "local-development-refresh-secret-change-before-production",
       };

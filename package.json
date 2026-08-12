@@ -9,7 +9,11 @@
   ],
   "scripts": {
     "dev": "concurrently -n api,web -c blue,green \"npm run dev --workspace @rorex/api\" \"npm run dev --workspace @rorex/web\"",
+    "dev:web": "npm run dev --workspace @rorex/web",
     "build": "npm run build --workspaces",
+    "start": "npm run start --workspace @rorex/api",
+    "build:web": "npm run build --workspace @rorex/web",
+    "start:web": "npm run start --workspace @rorex/web",
     "lint": "npm run lint --workspaces --if-present",
     "test": "npm run test --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present",
@@ -18,6 +22,7 @@
     "db:seed": "npm run db:seed --workspace @rorex/api"
   },
   "devDependencies": {
+    "@types/node": "^26.1.2",
     "concurrently": "^10.0.3",
     "typescript": "^5.9.3"
   }
