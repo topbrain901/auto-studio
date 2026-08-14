@@ -2,23 +2,29 @@
   "name": "rorex",
   "version": "0.1.0",
   "private": true,
+  "engines": {
+    "node": ">=22.12 <23"
+  },
   "workspaces": [
     "backend",
     "frontend",
     "packages/*"
   ],
   "scripts": {
-    "dev": "concurrently -n api,web -c blue,green \"npm run dev --workspace @rorex/api\" \"npm run dev --workspace @rorex/web\"",
+    "dev": "npm run build --workspace @rorex/shared && concurrently -n api,web -c blue,green \"npm run dev --workspace @rorex/api\" \"npm run dev --workspace @rorex/web\"",
     "dev:web": "npm run dev --workspace @rorex/web",
-    "build": "npm run build --workspaces",
+    "build": "npm run build --workspace @rorex/shared && npm run build --workspace @rorex/api && npm run build --workspace @rorex/web",
+    "build:api": "npm run build --workspace @rorex/shared && npm run db:generate && npm run build --workspace @rorex/api",
     "start": "npm run start --workspace @rorex/api",
-    "build:web": "npm run build --workspace @rorex/web",
+    "start:render": "npm run db:migrate:deploy && npm start",
+    "build:web": "npm run build --workspace @rorex/shared && npm run build --workspace @rorex/web",
     "start:web": "npm run start --workspace @rorex/web",
-    "lint": "npm run lint --workspaces --if-present",
-    "test": "npm run test --workspaces --if-present",
-    "typecheck": "npm run typecheck --workspaces --if-present",
+    "lint": "npm run build --workspace @rorex/shared && npm run lint --workspaces --if-present",
+    "test": "npm run build --workspace @rorex/shared && npm run test --workspaces --if-present",
+    "typecheck": "npm run build --workspace @rorex/shared && npm run typecheck --workspaces --if-present",
     "db:generate": "npm run db:generate --workspace @rorex/api",
-    "db:migrate": "npm run db:migrate --workspace @rorex/api",
+    "db:migrate": "npm run db:migrate:dev --workspace @rorex/api",
+    "db:migrate:deploy": "npm run db:migrate:deploy --workspace @rorex/api",
     "db:seed": "npm run db:seed --workspace @rorex/api"
   },
   "devDependencies": {

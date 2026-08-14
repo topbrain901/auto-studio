@@ -331,6 +331,22 @@ export const applicationSubmittedSchema = z.object({
 });
 export type ApplicationSubmittedInput = z.infer<typeof applicationSubmittedSchema>;
 
+export const scrapedJobSchema = z.object({
+  companyName: z.string().trim().max(240).default(""),
+  jobTitle: z.string().trim().max(240).default(""),
+  jobUrl: z.string().trim().url().max(2000),
+  jobDescription: z.string().max(100000).optional().default(""),
+  postedTime: z.string().trim().max(100).optional().default(""),
+  postedAgeHours: z.number().nonnegative().nullable().optional().default(null),
+  jobrightId: z.string().trim().max(240).optional().default(""),
+});
+export type ScrapedJob = z.infer<typeof scrapedJobSchema>;
+
+export const filterAppliedJobsSchema = z.object({
+  jobs: z.array(scrapedJobSchema).min(1).max(2000),
+});
+export type FilterAppliedJobsInput = z.infer<typeof filterAppliedJobsSchema>;
+
 export const updateApplicationSchema = z.object({
   jobUrl: z.string().trim().max(2000).optional(),
   jobDescription: z.string().max(100000).optional(),
@@ -422,6 +438,21 @@ export type CompanyValidationDto = {
 // for company search, so the two stay in sync.
 export function normalizeCompanyMatchKey(value: string): string {
   return value.toLowerCase().replace(/[^a-z0-9]+/g, "");
+}
+
+const COMPANY_LEGAL_SUFFIXES = new Set([
+  "ag", "bv", "co", "company", "corp", "corporation", "gmbh", "inc",
+  "incorporated", "limited", "llc", "llp", "lp", "ltd", "nv", "plc",
+  "pte", "pty", "sa", "sas",
+]);
+
+export function normalizeCompanyIdentityKey(value: string): string {
+  const tokens = value.toLowerCase().match(/[a-z0-9]+/g) ?? [];
+  if (tokens.length > 1 && tokens[0] === "the") tokens.shift();
+  while (tokens.length > 1 && COMPANY_LEGAL_SUFFIXES.has(tokens[tokens.length - 1]!)) {
+    tokens.pop();
+  }
+  return tokens.join("") || normalizeCompanyMatchKey(value);
 }
 
 export const savedFilterSchema = z.object({

@@ -1,4 +1,4 @@
-import { Router } from "express";
+import { Router, type CookieOptions } from "express";
 import { loginSchema, registerSchema } from "@rorex/shared";
 import { prisma } from "../db.js";
 import { hashPassword, verifyPassword } from "../auth/password.js";
@@ -7,6 +7,15 @@ import { requireAuth } from "../auth/middleware.js";
 import { ensureBuiltInProgressStages } from "../utils/progressBoard.js";
 
 const REFRESH_COOKIE = "rorex_refresh";
+
+export function refreshCookieOptions(isProduction = process.env.NODE_ENV === "production"): CookieOptions {
+  return {
+    httpOnly: true,
+    sameSite: isProduction ? "none" : "lax",
+    secure: isProduction,
+    path: "/",
+  };
+}
 
 function publicUser(user: { id: string; email: string; displayName: string | null; role: "user" | "admin" }) {
   return {
@@ -19,11 +28,8 @@ function publicUser(user: { id: string; email: string; displayName: string | nul
 
 function setRefreshCookie(res: import("express").Response, token: string, expiresAt: Date) {
   res.cookie(REFRESH_COOKIE, token, {
-    httpOnly: true,
-    sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
+    ...refreshCookieOptions(),
     expires: expiresAt,
-    path: "/",
   });
 }
 
@@ -94,7 +100,7 @@ authRouter.post("/refresh", async (req, res, next) => {
 authRouter.post("/logout", async (req, res, next) => {
   try {
     await revokeRefreshToken(req.cookies?.[REFRESH_COOKIE] || "");
-    res.clearCookie(REFRESH_COOKIE, { path: "/" });
+    res.clearCookie(REFRESH_COOKIE, refreshCookieOptions());
     res.status(204).send();
   } catch (error) {
     next(error);

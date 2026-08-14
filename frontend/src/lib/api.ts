@@ -77,10 +77,7 @@ const defaultApiUrl =
     ? "http://localhost:4001"
     : `${window.location.protocol}//${window.location.hostname}:4001`;
 
-export const API_URL =
-  import.meta.env.PROD && typeof window !== "undefined"
-    ? window.location.origin
-    : import.meta.env.VITE_API_URL || defaultApiUrl;
+export const API_URL = (import.meta.env.VITE_API_URL || defaultApiUrl).replace(/\/+$/, "");
 const ACCESS_TOKEN_KEY = "rorex_access_token";
 
 export type ApiError = Error & {
@@ -102,17 +99,50 @@ export function clearAccessToken() {
   if (typeof window !== "undefined") window.localStorage.removeItem(ACCESS_TOKEN_KEY);
 }
 
+let refreshRequest: Promise<boolean> | null = null;
+
+async function refreshAccessToken() {
+  if (!refreshRequest) {
+    refreshRequest = fetch(`${API_URL}/auth/refresh`, {
+      method: "POST",
+      credentials: "include",
+    }).then(async (response) => {
+      if (!response.ok) {
+        clearAccessToken();
+        return false;
+      }
+      const result = await response.json() as { accessToken: string };
+      setAccessToken(result.accessToken);
+      return true;
+    }).catch(() => {
+      clearAccessToken();
+      return false;
+    }).finally(() => {
+      refreshRequest = null;
+    });
+  }
+  return refreshRequest;
+}
+
 export async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> {
-  const token = getAccessToken();
   const headers = new Headers(options.headers);
   if (!headers.has("Content-Type") && options.body) headers.set("Content-Type", "application/json");
-  if (token) headers.set("Authorization", `Bearer ${token}`);
+  const request = () => {
+    const token = getAccessToken();
+    if (token) headers.set("Authorization", `Bearer ${token}`);
+    else headers.delete("Authorization");
+    return fetch(`${API_URL}${path}`, {
+      ...options,
+      headers,
+      credentials: "include",
+    });
+  };
 
-  const response = await fetch(`${API_URL}${path}`, {
-    ...options,
-    headers,
-    credentials: "include",
-  });
+  let response = await request();
+  const canRefresh = !["/auth/login", "/auth/register", "/auth/refresh", "/auth/logout"].includes(path);
+  if (response.status === 401 && canRefresh && await refreshAccessToken()) {
+    response = await request();
+  }
   if (!response.ok) {
     const body = await response.json().catch(() => ({}));
     const error = new Error(body.error || `Request failed with ${response.status}`) as ApiError;

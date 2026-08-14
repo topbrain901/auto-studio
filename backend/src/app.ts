@@ -7,6 +7,7 @@ import helmet from "helmet";
 import cookieParser from "cookie-parser";
 import { ZodError } from "zod";
 import { env } from "./config.js";
+import { prisma } from "./db.js";
 import { appSecretsRouter } from "./routes/appSecrets.js";
 import { authRouter } from "./routes/auth.js";
 import { companyValidationRouter } from "./routes/companyValidation.js";
@@ -15,14 +16,20 @@ import { dashboardRouter } from "./routes/dashboard.js";
 import { extensionTokensRouter } from "./routes/extensionTokens.js";
 import { progressBoardRouter } from "./routes/progressBoard.js";
 import { resumeEventsRouter } from "./routes/resumeEvents.js";
+import { scrapedJobsRouter } from "./routes/scrapedJobs.js";
 import { savedFiltersRouter } from "./routes/savedFilters.js";
 
 const currentDir = path.dirname(fileURLToPath(import.meta.url));
 const frontendDir = path.resolve(currentDir, "../public");
 const frontendIndex = path.join(frontendDir, "index.html");
 
-export function createApp() {
+type AppOptions = {
+  readinessCheck?: () => Promise<unknown>;
+};
+
+export function createApp(options: AppOptions = {}) {
   const app = express();
+  const readinessCheck = options.readinessCheck ?? (() => prisma.$queryRaw`SELECT 1`);
 
   app.use(helmet({
     contentSecurityPolicy: {
@@ -35,7 +42,14 @@ export function createApp() {
   }));
   app.use(
     cors({
-      origin: true,
+      origin(origin, callback) {
+        if (!origin || env.CORS_ORIGINS.includes(origin)) {
+          callback(null, true);
+          return;
+        }
+        const error = Object.assign(new Error("Origin is not allowed by CORS."), { status: 403 });
+        callback(error);
+      },
       credentials: true,
     }),
   );
@@ -46,6 +60,16 @@ export function createApp() {
     res.json({ ok: true, service: "rorex-api" });
   });
 
+  app.get("/ready", async (_req, res) => {
+    try {
+      await readinessCheck();
+      res.json({ ok: true, service: "rorex-api", database: "ready" });
+    } catch (error) {
+      console.error("Readiness check failed:", error);
+      res.status(503).json({ ok: false, service: "rorex-api", database: "unavailable" });
+    }
+  });
+
   app.use("/auth", authRouter);
   app.use("/", resumeEventsRouter);
   app.use("/", progressBoardRouter);
@@ -53,6 +77,7 @@ export function createApp() {
   app.use("/dashboard", dashboardRouter);
   app.use("/extension-tokens", extensionTokensRouter);
   app.use("/extension/company-validation", companyValidationRouter);
+  app.use("/extension/jobs", scrapedJobsRouter);
   app.use("/saved-filters", savedFiltersRouter);
   app.use("/app-secrets", appSecretsRouter);
 

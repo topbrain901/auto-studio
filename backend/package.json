@@ -12,6 +12,9 @@
     "test": "vitest run --exclude dist/**",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
+    "db:migrate:dev": "prisma migrate dev",
+    "db:migrate:deploy": "prisma migrate deploy",
+    "db:migrate:status": "prisma migrate status",
     "db:seed": "tsx prisma/seed.ts"
   },
   "dependencies": {
@@ -25,6 +28,7 @@
     "helmet": "^8.1.0",
     "jsonwebtoken": "^9.0.2",
     "nanoid": "^5.1.6",
+    "prisma": "^6.19.0",
     "zod": "^4.1.13"
   },
   "devDependencies": {
@@ -35,7 +39,6 @@
     "@types/node": "^24.10.1",
     "@types/supertest": "^6.0.3",
     "dotenv-cli": "^11.0.0",
-    "prisma": "^6.19.0",
     "supertest": "^7.1.4",
     "tsx": "^4.20.6",
     "typescript": "^5.9.3",

@@ -3,7 +3,9 @@ import {
   calendarEventInputSchema,
   calendarRangeQuerySchema,
   createApplicationEventSchema,
+  filterAppliedJobsSchema,
   manualResumeEventSchema,
+  normalizeCompanyIdentityKey,
   moveProgressBoardItemSchema,
   normalizeCompanyMatchKey,
   progressBoardCandidatesQuerySchema,
@@ -62,6 +64,29 @@ describe("manualResumeEventSchema", () => {
   });
 });
 
+describe("filterAppliedJobsSchema", () => {
+  it("accepts a Jobright batch and applies optional field defaults", () => {
+    const parsed = filterAppliedJobsSchema.parse({
+      jobs: [{ companyName: "Acme", jobTitle: "Engineer", jobUrl: "https://jobs.acme.test/1" }],
+    });
+
+    expect(parsed.jobs[0]).toEqual({
+      companyName: "Acme",
+      jobTitle: "Engineer",
+      jobUrl: "https://jobs.acme.test/1",
+      jobDescription: "",
+      postedTime: "",
+      postedAgeHours: null,
+      jobrightId: "",
+    });
+  });
+
+  it("rejects invalid URLs and empty batches", () => {
+    expect(() => filterAppliedJobsSchema.parse({ jobs: [] })).toThrow();
+    expect(() => filterAppliedJobsSchema.parse({ jobs: [{ jobUrl: "not-a-url" }] })).toThrow();
+  });
+});
+
 describe("normalizeCompanyMatchKey", () => {
   it("collapses case, whitespace, and punctuation to a stable key", () => {
     expect(normalizeCompanyMatchKey("Google, Inc.")).toBe("googleinc");
@@ -72,6 +97,18 @@ describe("normalizeCompanyMatchKey", () => {
   it("returns an empty key when there is no alphanumeric content", () => {
     expect(normalizeCompanyMatchKey("   ")).toBe("");
     expect(normalizeCompanyMatchKey("-- . --")).toBe("");
+  });
+});
+
+describe("normalizeCompanyIdentityKey", () => {
+  it("treats common legal suffix variants as the same company", () => {
+    expect(normalizeCompanyIdentityKey("The Acme, Inc.")).toBe("acme");
+    expect(normalizeCompanyIdentityKey("Acme LLC")).toBe("acme");
+    expect(normalizeCompanyIdentityKey("Acme Company Limited")).toBe("acme");
+  });
+
+  it("does not collapse different companies with similar names", () => {
+    expect(normalizeCompanyIdentityKey("Meta")).not.toBe(normalizeCompanyIdentityKey("Metabase"));
   });
 });
 

@@ -14,6 +14,42 @@ describe("Rorex API app", () => {
     expect(response.body).toEqual({ ok: true, service: "rorex-api" });
   });
 
+  it("reports database readiness", async () => {
+    const { createApp } = await import("./app.js");
+    const response = await request(createApp({ readinessCheck: async () => 1 })).get("/ready").expect(200);
+    expect(response.body).toEqual({ ok: true, service: "rorex-api", database: "ready" });
+  });
+
+  it("returns unavailable when the database readiness check fails", async () => {
+    const { createApp } = await import("./app.js");
+    const app = createApp({ readinessCheck: async () => Promise.reject(new Error("offline")) });
+    const response = await request(app).get("/ready").expect(503);
+    expect(response.body.database).toBe("unavailable");
+  });
+
+  it("allows configured browser origins and rejects others", async () => {
+    const { createApp } = await import("./app.js");
+    await request(createApp())
+      .get("/health")
+      .set("Origin", "http://localhost:3000")
+      .expect("Access-Control-Allow-Origin", "http://localhost:3000")
+      .expect(200);
+    await request(createApp())
+      .get("/health")
+      .set("Origin", "https://malicious.example")
+      .expect(403);
+  });
+
+  it("uses cross-site-safe refresh cookies in production", async () => {
+    const { refreshCookieOptions } = await import("./routes/auth.js");
+    expect(refreshCookieOptions(true)).toMatchObject({
+      httpOnly: true,
+      sameSite: "none",
+      secure: true,
+      path: "/",
+    });
+  });
+
   it("requires an extension token to submit a company validation", async () => {
     const { createApp } = await import("./app.js");
     const response = await request(createApp())
@@ -31,6 +67,15 @@ describe("Rorex API app", () => {
   it("requires an extension token to search companies", async () => {
     const { createApp } = await import("./app.js");
     await request(createApp()).get("/extension/company-search?q=acme").expect(401);
+  });
+
+  it("requires an extension token to filter scraped jobs", async () => {
+    const { createApp } = await import("./app.js");
+    const response = await request(createApp())
+      .post("/extension/jobs/filter-applied")
+      .send({ jobs: [{ companyName: "Acme", jobTitle: "Engineer", jobUrl: "https://jobs.acme.test/1" }] })
+      .expect(401);
+    expect(response.body.error).toBe("Missing extension token.");
   });
 
   it("requires authentication for progress board data", async () => {
