@@ -49,4 +49,27 @@ describe("partitionJobsByAppliedCompany", () => {
     expect(result.appliedJobs).toEqual([]);
     expect(result.remainingJobs).toHaveLength(3);
   });
+
+  it("matches common Jobright company-name variants without fuzzy substrings", () => {
+    const variantJobs = [
+      { ...jobs[0]!, companyName: "Ramp.com", jobrightId: "variant-1" },
+      { ...jobs[0]!, companyName: "Johnson & Johnson Careers", jobrightId: "variant-2" },
+      { ...jobs[0]!, companyName: "Acme (formerly Beta Labs)", jobrightId: "variant-3" },
+      { ...jobs[0]!, companyName: "Metabase", jobrightId: "variant-4" },
+    ];
+
+    const result = partitionJobsByAppliedCompany(variantJobs, [
+      { companyName: "Ramp", extractedCompanyName: "" },
+      { companyName: "Johnson and Johnson", extractedCompanyName: "" },
+      { companyName: "Beta Labs", extractedCompanyName: "" },
+      { companyName: "Meta", extractedCompanyName: "" },
+    ]);
+
+    expect(result.appliedJobs.map((job) => job.jobrightId)).toEqual([
+      "variant-1",
+      "variant-2",
+      "variant-3",
+    ]);
+    expect(result.remainingJobs.map((job) => job.jobrightId)).toEqual(["variant-4"]);
+  });
 });

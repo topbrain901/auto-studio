@@ -30,10 +30,11 @@ Create a Render Blueprint from this repository; `render.yaml` defines the `rorex
 
 - `DATABASE_URL`: Neon pooled URL.
 - `DIRECT_URL`: Neon direct URL.
-- `CORS_ORIGINS`: comma-separated exact browser origins, initially the Vercel production URL, for example `https://rorex.vercel.app`.
 - `JWT_ACCESS_SECRET` and `JWT_REFRESH_SECRET`: the Blueprint generates these. Keep them stable if configuring the service manually.
 
 Render supplies `PORT`; the API binds to it automatically. On each new instance, the start command runs `prisma migrate deploy` before accepting traffic. `/health` checks the process and `/ready` checks PostgreSQL.
+
+The API reflects every browser origin in its CORS response, so frontends running on any hostname or IP address can connect without additional Render configuration.
 
 Do not run `npm run db:seed` in production. The current seed contains development credentials. Register the first production account through the application; the first registered user becomes the administrator.
 
@@ -56,8 +57,6 @@ https://rorex-api.onrender.com
 
 `VITE_API_URL` is public and is embedded at build time. Redeploy after changing it.
 
-Add the final Vercel production origin to Render's `CORS_ORIGINS`, then redeploy Render. Add only exact trusted preview URLs when a preview needs API access. Browser-extension API access also requires its exact origin, such as `chrome-extension://EXTENSION_ID`.
-
 ## Cookies and domains
 
 Production refresh cookies use `Secure; SameSite=None` because the generated `vercel.app` and `onrender.com` domains are cross-site. Browsers that block third-party cookies can still block refresh sessions. For reliable long-lived sessions across browsers, use sibling custom domains such as `app.example.com` and `api.example.com`.
@@ -67,8 +66,7 @@ Production refresh cookies use `Secure; SameSite=None` because the generated `ve
 1. Confirm both Neon URLs use TLS and the runtime URL uses the pooler.
 2. Deploy Render and wait for `/ready` to return HTTP 200.
 3. Deploy Vercel with `VITE_API_URL` set to Render.
-4. Confirm Render's `CORS_ORIGINS` contains the final Vercel origin.
-5. Register the first administrator; do not seed production.
-6. Test login, token refresh, a protected API request, a deep-link page refresh, and logout.
+4. Register the first administrator; do not seed production.
+5. Test login, token refresh, a protected API request, a deep-link page refresh, and logout.
 
 Before future schema releases, test pending migrations on a Neon branch. Run only `prisma migrate deploy` against production; never use `prisma migrate dev` or `prisma db push` there.

@@ -19,20 +19,6 @@ const envSchema = z.object({
   API_PORT: z.coerce.number().int().min(1).max(65535).default(4001),
   DATABASE_URL: postgresUrl,
   DIRECT_URL: postgresUrl.optional(),
-  CORS_ORIGINS: z.string().default("http://localhost:3000").transform((value, context) => {
-    const origins = value.split(",").map((origin) => origin.trim()).filter(Boolean);
-    for (const origin of origins) {
-      try {
-        const parsed = new URL(origin);
-        if (!["http:", "https:", "chrome-extension:", "moz-extension:"].includes(parsed.protocol)) {
-          context.addIssue({ code: "custom", message: `Unsupported CORS origin: ${origin}` });
-        }
-      } catch {
-        context.addIssue({ code: "custom", message: `Invalid CORS origin: ${origin}` });
-      }
-    }
-    return origins;
-  }),
   JWT_ACCESS_SECRET: z.string().min(16).optional(),
   JWT_REFRESH_SECRET: z.string().min(16).optional(),
   ACCESS_TOKEN_TTL: z.string().default("15m"),
@@ -53,9 +39,6 @@ const envSchema = z.object({
     }
   }
 
-  if (value.CORS_ORIGINS.length === 0) {
-    context.addIssue({ code: "custom", path: ["CORS_ORIGINS"], message: "At least one CORS origin is required." });
-  }
 });
 
 export function parseEnv(source: NodeJS.ProcessEnv) {

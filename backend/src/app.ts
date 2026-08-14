@@ -42,14 +42,7 @@ export function createApp(options: AppOptions = {}) {
   }));
   app.use(
     cors({
-      origin(origin, callback) {
-        if (!origin || env.CORS_ORIGINS.includes(origin)) {
-          callback(null, true);
-          return;
-        }
-        const error = Object.assign(new Error("Origin is not allowed by CORS."), { status: 403 });
-        callback(error);
-      },
+      origin: true,
       credentials: true,
     }),
   );
