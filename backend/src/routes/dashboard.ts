@@ -9,18 +9,18 @@ export const dashboardRouter = Router();
 dashboardRouter.get("/stats", requireAuth, async (req, res, next) => {
   try {
     const userId = req.user!.id;
-    const startOfDay = new Date();
-    startOfDay.setHours(0, 0, 0, 0);
-    const startOfWeek = new Date();
-    startOfWeek.setDate(startOfWeek.getDate() - startOfWeek.getDay());
-    startOfWeek.setHours(0, 0, 0, 0);
-    const startOfMonth = new Date();
-    startOfMonth.setDate(1);
-    startOfMonth.setHours(0, 0, 0, 0);
+    const now = new Date();
+    const startOfDay = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+    const startOfWeek = new Date(startOfDay);
+    startOfWeek.setUTCDate(startOfWeek.getUTCDate() - startOfWeek.getUTCDay());
+    const startOfMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
     // Inclusive 14-day window (13 days back through today) for the daily chart.
     const DAILY_WINDOW_DAYS = 14;
     const startOfDailyWindow = new Date(startOfDay);
-    startOfDailyWindow.setDate(startOfDailyWindow.getDate() - (DAILY_WINDOW_DAYS - 1));
+    startOfDailyWindow.setUTCDate(startOfDailyWindow.getUTCDate() - (DAILY_WINDOW_DAYS - 1));
+    const WEEKLY_WINDOW_WEEKS = 5;
+    const startOfWeeklyWindow = new Date(startOfWeek);
+    startOfWeeklyWindow.setUTCDate(startOfWeeklyWindow.getUTCDate() - (WEEKLY_WINDOW_WEEKS - 1) * 7);
 
     const [
       totalEvents,
@@ -32,8 +32,7 @@ dashboardRouter.get("/stats", requireAuth, async (req, res, next) => {
       recentEvents,
       topCompanies,
       topTitles,
-      dailyRows,
-      weeklyRows,
+      activityEvents,
     ] =
       await Promise.all([
         prisma.tailoredResumeEvent.count({ where: { userId } }),
@@ -66,22 +65,12 @@ dashboardRouter.get("/stats", requireAuth, async (req, res, next) => {
           orderBy: { _count: { jobTitle: "desc" } },
           take: 8,
         }),
-        prisma.$queryRaw<Array<{ day: Date; count: bigint }>>`
-          SELECT date_trunc('day', "createdAt") AS day, COUNT(*) AS count
-          FROM "TailoredResumeEvent"
-          WHERE "userId" = ${userId}
-            AND "createdAt" >= ${startOfDailyWindow}
-          GROUP BY day
-          ORDER BY day
-        `,
-        prisma.$queryRaw<Array<{ week: Date; count: bigint }>>`
-          SELECT date_trunc('week', "createdAt") AS week, COUNT(*) AS count
-          FROM "TailoredResumeEvent"
-          WHERE "userId" = ${userId}
-          GROUP BY week
-          ORDER BY week DESC
-          LIMIT 8
-        `,
+        // Use Prisma instead of unqualified raw SQL so activity reads from the
+        // same configured PostgreSQL schema as the rest of the dashboard.
+        prisma.tailoredResumeEvent.findMany({
+          where: { userId, createdAt: { gte: startOfWeeklyWindow } },
+          select: { createdAt: true },
+        }),
       ]);
 
     const statusCounts = Object.fromEntries(APPLICATION_STATUSES.map((status) => [status, 0])) as Record<
@@ -90,16 +79,34 @@ dashboardRouter.get("/stats", requireAuth, async (req, res, next) => {
     >;
     for (const row of statusRows) statusCounts[row.status] = row._count._all;
 
-    // Zero-fill the daily window so the chart has one bar per day, even for
-    // days with no activity. Keys are the calendar day as stored (UTC).
-    const dailyCountByKey = new Map(
-      dailyRows.map((row) => [row.day.toISOString().slice(0, 10), Number(row.count)]),
-    );
+    const dailyCountByKey = new Map<string, number>();
+    const weeklyCountByKey = new Map<string, number>();
+    for (const event of activityEvents) {
+      const dayKey = event.createdAt.toISOString().slice(0, 10);
+      dailyCountByKey.set(dayKey, (dailyCountByKey.get(dayKey) ?? 0) + 1);
+
+      const week = new Date(Date.UTC(
+        event.createdAt.getUTCFullYear(),
+        event.createdAt.getUTCMonth(),
+        event.createdAt.getUTCDate(),
+      ));
+      week.setUTCDate(week.getUTCDate() - week.getUTCDay());
+      const weekKey = week.toISOString().slice(0, 10);
+      weeklyCountByKey.set(weekKey, (weeklyCountByKey.get(weekKey) ?? 0) + 1);
+    }
+
+    // Zero-fill both ranges so the chart remains stable during quiet periods.
     const dailyActivity = Array.from({ length: DAILY_WINDOW_DAYS }, (_, i) => {
       const day = new Date(startOfDailyWindow);
-      day.setDate(day.getDate() + i);
+      day.setUTCDate(day.getUTCDate() + i);
       const key = day.toISOString().slice(0, 10);
       return { day: key, count: dailyCountByKey.get(key) ?? 0 };
+    });
+    const weeklyActivity = Array.from({ length: WEEKLY_WINDOW_WEEKS }, (_, i) => {
+      const week = new Date(startOfWeeklyWindow);
+      week.setUTCDate(week.getUTCDate() + i * 7);
+      const key = week.toISOString().slice(0, 10);
+      return { week: key, count: weeklyCountByKey.get(key) ?? 0 };
     });
     const avgPerDay = Math.round((dailyActivity.reduce((sum, row) => sum + row.count, 0) / DAILY_WINDOW_DAYS) * 10) / 10;
 
@@ -121,10 +128,7 @@ dashboardRouter.get("/stats", requireAuth, async (req, res, next) => {
         jobTitle: row.jobTitle,
         count: row._count.jobTitle,
       })),
-      weeklyActivity: weeklyRows.reverse().map((row) => ({
-        week: row.week.toISOString().slice(0, 10),
-        count: Number(row.count),
-      })),
+      weeklyActivity,
     });
   } catch (error) {
     next(error);
