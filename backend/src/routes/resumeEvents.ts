@@ -25,12 +25,8 @@ import {
   updateApplicationEvent,
 } from "../services/applicationEvents.js";
 import {
-  buildTermMatchSql,
   buildWhereWithSearchIds,
-  companySearchBlobSql,
-  documentSearchBlobSql,
   splitSearchTerms,
-  titleSearchBlobSql,
   type ResumeEventSearchIds,
 } from "../utils/resumeEventSearch.js";
 
@@ -40,21 +36,52 @@ const MAX_SCREENSHOT_BYTES = 3 * 1024 * 1024;
 
 async function findSearchIds(
   userId: string,
-  terms: string[],
-  blobSql: ReturnType<typeof documentSearchBlobSql>,
-  includePhone = false,
+  terms: Prisma.TailoredResumeEventWhereInput[],
 ): Promise<string[]> {
-  const termSql = terms
-    .map((term) => buildTermMatchSql(term, blobSql, includePhone))
-    .filter((clause): clause is NonNullable<typeof clause> => clause != null);
-  if (!termSql.length) return [];
-
-  const rows = await prisma.$queryRaw<Array<{ id: string }>>`
-    SELECT id FROM "TailoredResumeEvent"
-    WHERE "userId" = ${userId}
-      AND ${Prisma.join(termSql, " AND ")}
-  `;
+  if (!terms.length) return [];
+  const rows = await prisma.tailoredResumeEvent.findMany({
+    where: { userId, AND: terms },
+    select: { id: true },
+  });
   return rows.map((row) => row.id);
+}
+
+function textTermWhere(
+  term: string,
+  fields: Array<
+    | "companyName"
+    | "jobTitle"
+    | "jobDescription"
+    | "recruiterPhone"
+    | "recruiterName"
+    | "recruiterEmail"
+    | "resumeFilename"
+    | "extractedCompanyName"
+    | "extractedJobTitle"
+    | "notes"
+    | "jobUrl"
+  >,
+): Prisma.TailoredResumeEventWhereInput {
+  const or = fields.map((field) => ({
+    [field]: { contains: term, mode: "insensitive" as const },
+  })) as Prisma.TailoredResumeEventWhereInput[];
+  return {
+    OR: or,
+  };
+}
+
+function generalTermWhere(term: string): Prisma.TailoredResumeEventWhereInput {
+  const textWhere = textTermWhere(term, [
+    "companyName", "jobTitle", "jobDescription", "recruiterPhone",
+    "recruiterName", "recruiterEmail", "resumeFilename",
+    "extractedCompanyName", "extractedJobTitle", "notes", "jobUrl",
+  ]);
+  return {
+    OR: [
+      ...((textWhere.OR as Prisma.TailoredResumeEventWhereInput[] | undefined) ?? []),
+      { keywords: { has: term } },
+    ],
+  };
 }
 
 async function resolveResumeEventSearchIds(
@@ -67,14 +94,22 @@ async function resolveResumeEventSearchIds(
   const keywordTerms = splitSearchTerms(query.keyword);
 
   const [q, company, title, keyword] = await Promise.all([
-    qTerms.length ? findSearchIds(userId, qTerms, documentSearchBlobSql(), true) : null,
-    companyTerms.length ? findSearchIds(userId, companyTerms, companySearchBlobSql()) : null,
-    titleTerms.length ? findSearchIds(userId, titleTerms, titleSearchBlobSql()) : null,
+    qTerms.length
+      ? findSearchIds(
+          userId,
+          qTerms.map(generalTermWhere),
+        )
+      : null,
+    companyTerms.length
+      ? findSearchIds(userId, companyTerms.map((term) => textTermWhere(term, ["companyName", "extractedCompanyName"])))
+      : null,
+    titleTerms.length
+      ? findSearchIds(userId, titleTerms.map((term) => textTermWhere(term, ["jobTitle", "extractedJobTitle"])))
+      : null,
     keywordTerms.length
       ? findSearchIds(
           userId,
-          keywordTerms,
-          Prisma.sql`regexp_replace(lower(coalesce(array_to_string(keywords, ' '), '')), '[^a-z0-9]+', '', 'g')`,
+          keywordTerms.map((term) => ({ keywords: { has: term } })),
         )
       : null,
   ]);

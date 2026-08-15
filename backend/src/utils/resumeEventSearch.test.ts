@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   buildTermMatchSql,
+  buildWhereWithSearchIds,
   companySearchBlobSql,
   documentSearchBlobSql,
   ilikePattern,
@@ -38,5 +39,22 @@ describe("search sql helpers", () => {
     expect(companySearchBlobSql().strings.join(" ")).toContain("extractedCompanyName");
     expect(buildTermMatchSql("zayo", companySearchBlobSql())).toBeTruthy();
     expect(buildTermMatchSql("   ", companySearchBlobSql())).toBeNull();
+  });
+});
+
+describe("buildWhereWithSearchIds", () => {
+  it("includes the full selected end date", () => {
+    const where = buildWhereWithSearchIds(
+      "user-1",
+      { dateFrom: "2026-08-01", dateTo: "2026-08-15" },
+      { q: null, company: null, title: null, keyword: null },
+    );
+
+    expect(where.AND).toContainEqual({
+      createdAt: {
+        gte: new Date("2026-08-01"),
+        lt: new Date("2026-08-16"),
+      },
+    });
   });
 });

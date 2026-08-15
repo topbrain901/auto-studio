@@ -126,6 +126,10 @@ describe("resumeEventQuerySchema", () => {
     expect(parsed.hasPhone).toBe(true);
     expect(parsed.sort).toBe("company");
   });
+
+  it("parses a false phone filter without truthy string coercion", () => {
+    expect(resumeEventQuerySchema.parse({ hasPhone: "false" }).hasPhone).toBe(false);
+  });
 });
 
 describe("progress board contracts", () => {

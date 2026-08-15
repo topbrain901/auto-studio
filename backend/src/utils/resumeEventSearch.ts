@@ -67,6 +67,12 @@ export type ResumeEventSearchIds = {
   keyword: string[] | null;
 };
 
+function nextUtcDay(value: string) {
+  const date = new Date(value);
+  date.setUTCDate(date.getUTCDate() + 1);
+  return date;
+}
+
 export function buildWhereWithSearchIds(
   userId: string,
   query: {
@@ -109,7 +115,7 @@ export function buildWhereWithSearchIds(
     and.push({
       createdAt: {
         gte: query.dateFrom ? new Date(query.dateFrom) : undefined,
-        lte: query.dateTo ? new Date(query.dateTo) : undefined,
+        lt: query.dateTo ? nextUtcDay(query.dateTo) : undefined,
       },
     });
   }

@@ -34,8 +34,17 @@ const envSchema = z.object({
 
   for (const key of ["DATABASE_URL", "DIRECT_URL"] as const) {
     const url = value[key];
-    if (url && new URL(url).searchParams.get("sslmode") !== "require") {
+    if (!url) continue;
+    const parameters = new URL(url).searchParams;
+    if (parameters.get("sslmode") !== "require") {
       context.addIssue({ code: "custom", path: [key], message: `${key} must use sslmode=require in production.` });
+    }
+    if (parameters.get("channel_binding") === "require") {
+      context.addIssue({
+        code: "custom",
+        path: [key],
+        message: `${key} must not require channel binding; Prisma cannot connect when the server does not negotiate it.`,
+      });
     }
   }
 

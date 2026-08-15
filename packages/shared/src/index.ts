@@ -385,7 +385,10 @@ export const resumeEventQuerySchema = z.object({
   title: z.string().optional(),
   keyword: z.string().optional(),
   status: applicationStatusSchema.optional(),
-  hasPhone: z.coerce.boolean().optional(),
+  hasPhone: z.preprocess(
+    (value) => value === "true" ? true : value === "false" ? false : value,
+    z.boolean(),
+  ).optional(),
   dateFrom: z.string().optional(),
   dateTo: z.string().optional(),
   sort: z.enum(["newest", "oldest", "company", "title"]).optional().default("newest"),

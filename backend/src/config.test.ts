@@ -21,4 +21,11 @@ describe("environment configuration", () => {
       DATABASE_URL: "postgresql://user:password@runtime-pooler.neon.tech/rorex",
     })).toThrow(/sslmode=require/);
   });
+
+  it("rejects channel binding that Prisma cannot negotiate", () => {
+    expect(() => parseEnv({
+      ...productionEnv,
+      DATABASE_URL: `${productionEnv.DATABASE_URL}&channel_binding=require`,
+    })).toThrow(/must not require channel binding/);
+  });
 });

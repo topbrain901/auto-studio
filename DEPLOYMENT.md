@@ -18,11 +18,14 @@ Create a Neon project and copy both connection strings:
 Both URLs must contain `sslmode=require`. A typical pair is:
 
 ```text
-DATABASE_URL=postgresql://USER:PASSWORD@ENDPOINT-pooler.REGION.aws.neon.tech/DB?sslmode=require&channel_binding=require&connection_limit=5&connect_timeout=15
-DIRECT_URL=postgresql://USER:PASSWORD@ENDPOINT.REGION.aws.neon.tech/DB?sslmode=require&channel_binding=require&connect_timeout=15
+DATABASE_URL=postgresql://USER:PASSWORD@ENDPOINT-pooler.REGION.aws.neon.tech/DB?sslmode=require&connection_limit=5&connect_timeout=15
+DIRECT_URL=postgresql://USER:PASSWORD@ENDPOINT.REGION.aws.neon.tech/DB?sslmode=require&connect_timeout=15
 ```
 
 Runtime queries use the pooled URL. Prisma migrations use the direct URL.
+Remove `channel_binding=require` if Neon includes it in a copied connection
+string. Prisma fails authentication when the endpoint does not negotiate
+channel binding.
 
 ## 2. Create the Render API
 
@@ -49,7 +52,9 @@ Import the repository into Vercel and keep the project root at the repository ro
 - Output: `frontend/dist`
 - SPA fallback for React Router
 
-Set `VITE_API_URL` for Production and Preview to the Render HTTPS origin with no trailing path, for example:
+Set `VITE_API_URL` for Production and Preview to the public Render HTTPS origin
+with no trailing path. Private/LAN, localhost, malformed, and non-HTTPS values
+are rejected by the production build. For example:
 
 ```text
 https://rorex-api.onrender.com
