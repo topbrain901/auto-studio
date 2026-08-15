@@ -39,13 +39,6 @@ const envSchema = z.object({
     if (parameters.get("sslmode") !== "require") {
       context.addIssue({ code: "custom", path: [key], message: `${key} must use sslmode=require in production.` });
     }
-    if (parameters.get("channel_binding") === "require") {
-      context.addIssue({
-        code: "custom",
-        path: [key],
-        message: `${key} must not require channel binding; Prisma cannot connect when the server does not negotiate it.`,
-      });
-    }
   }
 
 });

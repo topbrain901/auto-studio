@@ -18,14 +18,11 @@ Create a Neon project and copy both connection strings:
 Both URLs must contain `sslmode=require`. A typical pair is:
 
 ```text
-DATABASE_URL=postgresql://USER:PASSWORD@ENDPOINT-pooler.REGION.aws.neon.tech/DB?sslmode=require&connection_limit=5&connect_timeout=15
-DIRECT_URL=postgresql://USER:PASSWORD@ENDPOINT.REGION.aws.neon.tech/DB?sslmode=require&connect_timeout=15
+DATABASE_URL=postgresql://USER:PASSWORD@ENDPOINT-pooler.REGION.aws.neon.tech/DB?sslmode=require&channel_binding=require&connection_limit=5&connect_timeout=15
+DIRECT_URL=postgresql://USER:PASSWORD@ENDPOINT.REGION.aws.neon.tech/DB?sslmode=require&channel_binding=require&connect_timeout=15
 ```
 
 Runtime queries use the pooled URL. Prisma migrations use the direct URL.
-Remove `channel_binding=require` if Neon includes it in a copied connection
-string. Prisma fails authentication when the endpoint does not negotiate
-channel binding.
 
 ## 2. Create the Render API
 
