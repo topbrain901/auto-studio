@@ -5,6 +5,7 @@ import {
   filterBoardItems,
   itemsForStage,
   orderedStages,
+  progressEvents,
   upcomingEvents,
 } from "./progress";
 
@@ -65,6 +66,25 @@ describe("progress board helpers", () => {
     expect(upcomingEvents(events, new Date("2026-08-07T00:00:00.000Z")).map((entry) => entry.id)).toEqual([
       "next",
       "later",
+    ]);
+  });
+
+  it("keeps an interview visible until its end time", () => {
+    const events = [
+      {
+        id: "finished",
+        startAt: "2026-08-06T12:00:00.000Z",
+        endAt: "2026-08-06T13:00:00.000Z",
+      },
+      {
+        id: "ongoing",
+        startAt: "2026-08-07T11:30:00.000Z",
+        endAt: "2026-08-07T12:30:00.000Z",
+      },
+    ] as ApplicationEventDto[];
+
+    expect(progressEvents(events, new Date("2026-08-07T12:00:00.000Z")).map((entry) => entry.id)).toEqual([
+      "ongoing",
     ]);
   });
 });

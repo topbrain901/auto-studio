@@ -129,39 +129,55 @@ export async function updateApplicationEvent(
   applicationEventId: string,
   input: UpdateApplicationEventInput,
 ) {
-  const event = await prisma.applicationEvent.findFirst({
-    where: {
-      id: applicationEventId,
-      applicationId,
-      userId,
-      application: { userId },
-    },
-    select: applicationEventSelect,
-  });
-  if (!event) return null;
+  return prisma.$transaction(async (tx) => {
+    const event = await tx.applicationEvent.findFirst({
+      where: {
+        id: applicationEventId,
+        applicationId,
+        userId,
+        application: { userId },
+      },
+      select: {
+        ...applicationEventSelect,
+        application: { select: { status: true } },
+      },
+    });
+    if (!event) return null;
 
-  const startAt = input.startAt ?? event.startAt.toISOString();
-  const endAt = input.endAt === undefined ? event.endAt?.toISOString() ?? null : input.endAt;
-  if (endAt && new Date(endAt) < new Date(startAt)) {
-    const error = new Error("End time must not be before start time.") as Error & { status?: number };
-    error.status = 400;
-    throw error;
-  }
+    const startAt = input.startAt ?? event.startAt.toISOString();
+    const endAt = input.endAt === undefined ? event.endAt?.toISOString() ?? null : input.endAt;
+    if (endAt && new Date(endAt) < new Date(startAt)) {
+      const error = new Error("End time must not be before start time.") as Error & { status?: number };
+      error.status = 400;
+      throw error;
+    }
 
-  return prisma.applicationEvent.update({
-    where: { id: event.id },
-    data: {
-      ...(input.title !== undefined ? { title: input.title } : {}),
-      ...(input.roundType !== undefined ? { roundType: input.roundType } : {}),
-      ...(input.outcome !== undefined ? { outcome: input.outcome } : {}),
-      ...(input.startAt !== undefined ? { startAt: new Date(input.startAt) } : {}),
-      ...(input.endAt !== undefined ? { endAt: input.endAt ? new Date(input.endAt) : null } : {}),
-      ...(input.isAllDay !== undefined ? { isAllDay: input.isAllDay } : {}),
-      ...(input.timeZone !== undefined ? { timeZone: input.timeZone } : {}),
-      ...(input.location !== undefined ? { location: input.location } : {}),
-      ...(input.notes !== undefined ? { notes: input.notes } : {}),
-    },
-    select: applicationEventSelect,
+    const nextStatus = input.roundType && input.roundType !== event.roundType
+      ? shouldAdvanceStatus(event.application.status, input.roundType)
+      : null;
+    if (nextStatus) {
+      await tx.tailoredResumeEvent.update({
+        where: { id: applicationId },
+        data: { status: nextStatus, statusUpdatedAt: new Date() },
+      });
+      await syncBoardItemToApplicationStatus(userId, applicationId, nextStatus, tx);
+    }
+
+    return tx.applicationEvent.update({
+      where: { id: event.id },
+      data: {
+        ...(input.title !== undefined ? { title: input.title } : {}),
+        ...(input.roundType !== undefined ? { roundType: input.roundType } : {}),
+        ...(input.outcome !== undefined ? { outcome: input.outcome } : {}),
+        ...(input.startAt !== undefined ? { startAt: new Date(input.startAt) } : {}),
+        ...(input.endAt !== undefined ? { endAt: input.endAt ? new Date(input.endAt) : null } : {}),
+        ...(input.isAllDay !== undefined ? { isAllDay: input.isAllDay } : {}),
+        ...(input.timeZone !== undefined ? { timeZone: input.timeZone } : {}),
+        ...(input.location !== undefined ? { location: input.location } : {}),
+        ...(input.notes !== undefined ? { notes: input.notes } : {}),
+      },
+      select: applicationEventSelect,
+    });
   });
 }
 

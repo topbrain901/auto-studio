@@ -33,6 +33,12 @@ export function upcomingEvents(events: ApplicationEventDto[], now = new Date()) 
     .sort((left, right) => new Date(left.startAt).getTime() - new Date(right.startAt).getTime());
 }
 
+export function progressEvents(events: ApplicationEventDto[], now = new Date()) {
+  return events
+    .filter((event) => new Date(event.endAt ?? event.startAt).getTime() >= now.getTime())
+    .sort((left, right) => new Date(left.startAt).getTime() - new Date(right.startAt).getTime());
+}
+
 export function destinationPosition(items: ProgressBoardItem[], stageId: string) {
   const positions = items.filter((item) => item.stageId === stageId).map((item) => item.position);
   return positions.length ? Math.max(...positions) + 1 : 0;

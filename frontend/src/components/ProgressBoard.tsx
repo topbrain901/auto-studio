@@ -20,7 +20,7 @@ import {
   destinationPosition,
   itemsForStage,
   orderedStages,
-  upcomingEvents,
+  progressEvents,
 } from "@/lib/progress";
 
 const STATUS_LABEL: Record<string, string> = {
@@ -451,7 +451,7 @@ function ApplicationCards({
   dragProps?: Record<string, unknown>;
   overlay?: boolean;
 }) {
-  const events = upcomingEvents(item.events);
+  const events = progressEvents(item.events);
   if (!events.length) {
     return <ApplicationCard item={item} onOpen={onOpen} dragProps={dragProps} overlay={overlay} />;
   }

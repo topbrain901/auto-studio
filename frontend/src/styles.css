@@ -2161,7 +2161,7 @@ label.field {
 .calendar-shell {
   position: relative;
   padding: 16px;
-  overflow: hidden;
+  overflow: visible;
 }
 
 .calendar-shell.loading .fc {
@@ -2212,6 +2212,11 @@ label.field {
 .calendar-shell .fc .fc-col-header-cell-cushion,
 .calendar-shell .fc .fc-daygrid-day-number {
   color: var(--muted);
+}
+
+.calendar-shell .fc .fc-scrollgrid-section-header > * {
+  z-index: 3;
+  background: var(--panel);
 }
 
 .calendar-shell .fc .fc-event {

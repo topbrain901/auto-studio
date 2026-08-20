@@ -540,7 +540,7 @@ export function DashboardClient() {
             path="calendar"
             element={
               <Suspense fallback={<DashboardRouteFallback />}>
-                <ApplicationCalendar />
+                <ApplicationCalendar onBoardChanged={refreshBoard} />
               </Suspense>
             }
           />

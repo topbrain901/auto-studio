@@ -13,7 +13,17 @@ type CalendarSelection = {
   allDay: boolean;
 };
 
-export function ApplicationCalendar() {
+function defaultSelection(): CalendarSelection {
+  const start = new Date();
+  start.setMinutes(Math.floor(start.getMinutes() / 30) * 30 + 30, 0, 0);
+  return {
+    startAt: start.toISOString(),
+    endAt: new Date(start.getTime() + 60 * 60 * 1000).toISOString(),
+    allDay: false,
+  };
+}
+
+export function ApplicationCalendar({ onBoardChanged }: { onBoardChanged?: () => void }) {
   const [events, setEvents] = useState<CalendarEventDto[]>([]);
   const [range, setRange] = useState<{ start: string; end: string } | null>(null);
   const [selectedEvent, setSelectedEvent] = useState<CalendarEventDto | null>(null);
@@ -58,6 +68,11 @@ export function ApplicationCalendar() {
     if (event) setSelectedEvent(event);
   }
 
+  function saved() {
+    setRefreshToken((current) => current + 1);
+    onBoardChanged?.();
+  }
+
   const calendarEvents: EventInput[] = events.map((event) => ({
     id: event.id,
     title: `${event.title} · ${event.applicationLabel}`,
@@ -76,11 +91,7 @@ export function ApplicationCalendar() {
           <p className="sub">Track interviews and application events you enter in Rorex.</p>
         </div>
         <div className="calendar-head-actions">
-          <button className="button secondary" type="button" onClick={() => setSelection({
-            startAt: new Date().toISOString(),
-            endAt: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
-            allDay: false,
-          })}>
+          <button className="button secondary" type="button" onClick={() => setSelection(defaultSelection())}>
             + Add event
           </button>
         </div>
@@ -107,6 +118,7 @@ export function ApplicationCalendar() {
           selectable
           selectMirror
           nowIndicator
+          stickyHeaderDates
           height="auto"
           dayMaxEvents={3}
           datesSet={datesSet}
@@ -122,15 +134,16 @@ export function ApplicationCalendar() {
           initialStart={selection.startAt}
           initialEnd={selection.endAt}
           initialAllDay={selection.allDay}
+          initialRoundType="SCREENING"
           onClose={() => setSelection(null)}
-          onSaved={() => setRefreshToken((current) => current + 1)}
+          onSaved={saved}
         />
       ) : null}
       {selectedEvent ? (
         <CalendarEventModal
           initialEvent={selectedEvent}
           onClose={() => setSelectedEvent(null)}
-          onSaved={() => setRefreshToken((current) => current + 1)}
+          onSaved={saved}
         />
       ) : null}
     </div>
