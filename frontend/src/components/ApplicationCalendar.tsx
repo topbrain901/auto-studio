@@ -119,7 +119,8 @@ export function ApplicationCalendar({ onBoardChanged }: { onBoardChanged?: () =>
           selectMirror
           nowIndicator
           stickyHeaderDates
-          height="auto"
+          height="100%"
+          expandRows
           dayMaxEvents={3}
           datesSet={datesSet}
           select={select}

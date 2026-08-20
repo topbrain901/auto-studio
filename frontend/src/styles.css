@@ -2135,8 +2135,16 @@ label.field {
 /* ---------- Calendar ---------- */
 
 .calendar-page {
-  display: grid;
+  display: flex;
+  flex-direction: column;
   gap: 12px;
+  height: 100%;
+  min-height: 0;
+}
+
+.calendar-page > .page-head {
+  flex: 0 0 auto;
+  margin-bottom: 0;
 }
 
 .calendar-head-actions,
@@ -2160,8 +2168,10 @@ label.field {
 
 .calendar-shell {
   position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
   padding: 16px;
-  overflow: visible;
+  overflow: hidden;
 }
 
 .calendar-shell.loading .fc {
@@ -2195,6 +2205,7 @@ label.field {
   --fc-neutral-bg-color: var(--bg-soft);
   --fc-list-event-hover-bg-color: var(--panel-soft);
   --fc-today-bg-color: rgba(102, 126, 234, 0.09);
+  height: 100%;
   color: var(--text);
 }
 
