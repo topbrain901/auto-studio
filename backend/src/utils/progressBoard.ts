@@ -1,5 +1,5 @@
 import { type ApplicationStatus, APPLICATION_STATUSES } from "@rorex/shared";
-import type { Prisma, PrismaClient, ProgressStage } from "@prisma/client";
+import type { InterviewRoundType, Prisma, PrismaClient, ProgressStage } from "@prisma/client";
 import { prisma } from "../db.js";
 
 export const BUILT_IN_STAGE_NAMES: Record<ApplicationStatus, string> = {
@@ -13,6 +13,18 @@ export const BUILT_IN_STAGE_NAMES: Record<ApplicationStatus, string> = {
   GHOSTED: "Ghosted",
   WITHDRAWN: "Withdrawn",
 };
+
+const STATUS_ORDER: ApplicationStatus[] = [...APPLICATION_STATUSES];
+const ROUND_TYPE_STATUS: Partial<Record<InterviewRoundType, ApplicationStatus>> = {
+  SCREENING: "SCREENING",
+  HR: "HR_CALL",
+  TECHNICAL: "TECHNICAL",
+  FINAL: "FINAL",
+};
+
+export function statusForRoundType(roundType: InterviewRoundType) {
+  return ROUND_TYPE_STATUS[roundType] ?? null;
+}
 
 export function isVisibleProgressStage(stage: { status: ApplicationStatus | null }) {
   return stage.status !== "APPLIED";
@@ -93,6 +105,7 @@ export async function ensureBuiltInProgressStages(
     );
   }
 
+  if (!missingStatuses.length) return stages;
   return db.progressStage.findMany({
     where: { userId },
     orderBy: [{ position: "asc" }, { createdAt: "asc" }],
@@ -138,19 +151,6 @@ export async function syncBoardItemToApplicationStatus(
     where: { id: item.id },
     data: { stageId: targetStage.id, position: (lastItem?.position ?? -1) + 1 },
   });
-  const sourceItems = await db.progressBoardItem.findMany({
-    where: { userId, stageId: item.stageId },
-    orderBy: [{ position: "asc" }, { createdAt: "asc" }],
-    select: { id: true },
-  });
-  await Promise.all(
-    sourceItems.map((sourceItem, position) =>
-      db.progressBoardItem.update({
-        where: { id: sourceItem.id },
-        data: { position },
-      }),
-    ),
-  );
   return true;
 }
 
@@ -188,19 +188,6 @@ export async function moveBoardItemToStage(
         where: { id: item.id },
         data: { stageId: stage.id, position: (lastItem?.position ?? -1) + 1 },
       });
-      const sourceItems = await db.progressBoardItem.findMany({
-        where: { userId, stageId: item.stageId },
-        orderBy: [{ position: "asc" }, { createdAt: "asc" }],
-        select: { id: true },
-      });
-      await Promise.all(
-        sourceItems.map((sourceItem, position) =>
-          db.progressBoardItem.update({
-            where: { id: sourceItem.id },
-            data: { position },
-          }),
-        ),
-      );
     } else {
       await db.progressBoardItem.create({
         data: {
@@ -224,4 +211,75 @@ export async function moveBoardItemToStage(
     });
   }
   return { status: stage.isSystem ? stage.status : null };
+}
+
+export async function reconcileApplicationEventProgress(
+  userId: string,
+  stages: ProgressStage[],
+) {
+  const applications = await prisma.tailoredResumeEvent.findMany({
+    where: {
+      userId,
+      applicationEvents: { some: {} },
+      OR: [
+        { progressBoardItem: null },
+        { status: "APPLIED" },
+      ],
+    },
+    select: {
+      id: true,
+      status: true,
+      progressBoardItem: { select: { stageId: true } },
+      applicationEvents: { select: { roundType: true } },
+    },
+  });
+  if (!applications.length) return;
+
+  const stageByStatus = new Map(
+    stages
+      .filter((stage): stage is ProgressStage & { status: ApplicationStatus } => stage.status != null)
+      .map((stage) => [stage.status, stage.id]),
+  );
+  const stageIds = [...stageByStatus.values()];
+  const positionGroups = await prisma.progressBoardItem.groupBy({
+    by: ["stageId"],
+    where: { userId, stageId: { in: stageIds } },
+    _max: { position: true },
+  });
+  const nextPosition = new Map(
+    positionGroups.map((group) => [group.stageId, (group._max.position ?? -1) + 1]),
+  );
+  const writes: Prisma.PrismaPromise<unknown>[] = [];
+
+  for (const application of applications) {
+    const eventStatus = application.applicationEvents.reduce<ApplicationStatus>(
+      (highest, event) => {
+        const status = statusForRoundType(event.roundType);
+        return status && STATUS_ORDER.indexOf(status) > STATUS_ORDER.indexOf(highest)
+          ? status
+          : highest;
+      },
+      application.status,
+    );
+    const stageId = stageByStatus.get(eventStatus);
+    if (!stageId) continue;
+
+    if (eventStatus !== application.status) {
+      writes.push(prisma.tailoredResumeEvent.update({
+        where: { id: application.id },
+        data: { status: eventStatus, statusUpdatedAt: new Date() },
+      }));
+    }
+    if (!application.progressBoardItem || application.progressBoardItem.stageId !== stageId) {
+      const position = nextPosition.get(stageId) ?? 0;
+      nextPosition.set(stageId, position + 1);
+      writes.push(prisma.progressBoardItem.upsert({
+        where: { eventId: application.id },
+        update: { stageId, position },
+        create: { userId, eventId: application.id, stageId, position },
+      }));
+    }
+  }
+
+  if (writes.length) await prisma.$transaction(writes);
 }

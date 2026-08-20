@@ -8,6 +8,7 @@ import type {
 import { prisma } from "../db.js";
 import {
   moveBoardItemToStage,
+  statusForRoundType,
   syncBoardItemToApplicationStatus,
 } from "../utils/progressBoard.js";
 
@@ -23,13 +24,6 @@ const STATUS_ORDER: ApplicationStatus[] = [
   "GHOSTED",
   "WITHDRAWN",
 ];
-
-export const ROUND_TYPE_STATUS: Partial<Record<InterviewRoundType, ApplicationStatus>> = {
-  SCREENING: "SCREENING",
-  HR: "HR_CALL",
-  TECHNICAL: "TECHNICAL",
-  FINAL: "FINAL",
-};
 
 export const applicationEventSelect = {
   id: true,
@@ -70,7 +64,7 @@ export function toApplicationEventDto(event: ApplicationEventForDto): Applicatio
 }
 
 function shouldAdvanceStatus(current: ApplicationStatus, roundType: InterviewRoundType) {
-  const next = ROUND_TYPE_STATUS[roundType];
+  const next = statusForRoundType(roundType);
   if (!next || TERMINAL_STATUSES.includes(current)) return null;
   return STATUS_ORDER.indexOf(next) > STATUS_ORDER.indexOf(current) ? next : null;
 }

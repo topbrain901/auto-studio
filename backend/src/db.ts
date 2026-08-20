@@ -8,7 +8,7 @@ export const prisma =
     log: process.env.NODE_ENV === "development" ? ["warn", "error"] : ["error"],
     transactionOptions: {
       maxWait: 5_000,
-      timeout: 15_000,
+      timeout: 60_000,
     },
   });
 

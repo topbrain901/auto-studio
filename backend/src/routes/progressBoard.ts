@@ -19,6 +19,7 @@ import {
 import {
   ensureBuiltInProgressStages,
   isVisibleProgressStage,
+  reconcileApplicationEventProgress,
 } from "../utils/progressBoard.js";
 
 export const progressBoardRouter = Router();
@@ -108,11 +109,8 @@ progressBoardRouter.get("/progress-board", requireAuth, async (req, res, next) =
   try {
     const query = progressBoardQuerySchema.parse(req.query);
     const userId = req.user!.id;
-    await ensureBuiltInProgressStages(userId);
-    const stages = await prisma.progressStage.findMany({
-      where: { userId },
-      orderBy: [{ position: "asc" }, { createdAt: "asc" }],
-    });
+    const stages = await ensureBuiltInProgressStages(userId);
+    await reconcileApplicationEventProgress(userId, stages);
     const visibleStages = stages.filter(isVisibleProgressStage);
     const targetStages = query.stageId
       ? visibleStages.filter((stage) => stage.id === query.stageId)
