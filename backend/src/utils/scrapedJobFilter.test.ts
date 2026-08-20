@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { partitionJobsByAppliedCompany } from "./scrapedJobFilter.js";
+import { partitionJobsByAppliedCompany, type AppliedCompanyHistory } from "./scrapedJobFilter.js";
 
 const jobs = [
   {
@@ -31,26 +31,52 @@ const jobs = [
   },
 ];
 
+function history(overrides: Partial<AppliedCompanyHistory>): AppliedCompanyHistory {
+  return {
+    companyName: "",
+    extractedCompanyName: "",
+    ...overrides,
+  };
+}
+
 describe("partitionJobsByAppliedCompany", () => {
-  it("removes jobs whose normalized company exactly matches application history", () => {
+  it("removes every role at a company already in application history", () => {
+    const companyJobs = [
+      jobs[0]!,
+      {
+        ...jobs[0]!,
+        jobTitle: "Product Manager",
+        jobUrl: "https://jobs.acme.test/product",
+        jobrightId: "jr-acme-2",
+      },
+    ];
+    const result = partitionJobsByAppliedCompany(companyJobs, [
+      history({ companyName: "Acme" }),
+    ]);
+
+    expect(result.appliedJobs.map((job) => job.jobrightId)).toEqual(["jr-1", "jr-acme-2"]);
+    expect(result.remainingJobs).toEqual([]);
+  });
+
+  it("uses extracted company names from database history", () => {
     const result = partitionJobsByAppliedCompany(jobs, [
-      { companyName: "Acme", extractedCompanyName: "" },
+      history({ extractedCompanyName: "Acme" }),
     ]);
 
     expect(result.appliedJobs.map((job) => job.jobrightId)).toEqual(["jr-1"]);
     expect(result.remainingJobs.map((job) => job.jobrightId)).toEqual(["jr-2", "jr-3"]);
   });
 
-  it("checks extracted company names and avoids substring false positives", () => {
+  it("avoids company substring false positives", () => {
     const result = partitionJobsByAppliedCompany(jobs, [
-      { companyName: "", extractedCompanyName: "Meta" },
+      history({ extractedCompanyName: "Meta" }),
     ]);
 
     expect(result.appliedJobs).toEqual([]);
     expect(result.remainingJobs).toHaveLength(3);
   });
 
-  it("matches common Jobright company-name variants without fuzzy substrings", () => {
+  it("matches common Jobright company variants without fuzzy substrings", () => {
     const variantJobs = [
       { ...jobs[0]!, companyName: "Ramp.com", jobrightId: "variant-1" },
       { ...jobs[0]!, companyName: "Johnson & Johnson Careers", jobrightId: "variant-2" },
@@ -59,10 +85,10 @@ describe("partitionJobsByAppliedCompany", () => {
     ];
 
     const result = partitionJobsByAppliedCompany(variantJobs, [
-      { companyName: "Ramp", extractedCompanyName: "" },
-      { companyName: "Johnson and Johnson", extractedCompanyName: "" },
-      { companyName: "Beta Labs", extractedCompanyName: "" },
-      { companyName: "Meta", extractedCompanyName: "" },
+      history({ companyName: "Ramp" }),
+      history({ companyName: "Johnson and Johnson" }),
+      history({ companyName: "Beta Labs" }),
+      history({ companyName: "Meta" }),
     ]);
 
     expect(result.appliedJobs.map((job) => job.jobrightId)).toEqual([

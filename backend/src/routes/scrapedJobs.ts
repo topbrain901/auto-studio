@@ -9,7 +9,7 @@ export const scrapedJobsRouter = Router();
 scrapedJobsRouter.post("/filter-applied", requireExtensionAuth, async (req, res, next) => {
   try {
     const { jobs } = filterAppliedJobsSchema.parse(req.body);
-    const appliedCompanies = await prisma.tailoredResumeEvent.findMany({
+    const appliedHistory = await prisma.tailoredResumeEvent.findMany({
       where: { userId: req.user!.id },
       select: {
         companyName: true,
@@ -17,7 +17,7 @@ scrapedJobsRouter.post("/filter-applied", requireExtensionAuth, async (req, res,
       },
     });
 
-    const { remainingJobs, appliedJobs } = partitionJobsByAppliedCompany(jobs, appliedCompanies);
+    const { remainingJobs, appliedJobs } = partitionJobsByAppliedCompany(jobs, appliedHistory);
 
     res.json({
       receivedCount: jobs.length,

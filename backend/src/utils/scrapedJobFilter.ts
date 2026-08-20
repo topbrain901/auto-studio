@@ -1,6 +1,6 @@
 import { normalizeCompanyIdentityKey, type ScrapedJob } from "@rorex/shared";
 
-export type AppliedCompanyNames = {
+export type AppliedCompanyHistory = {
   companyName: string;
   extractedCompanyName: string;
 };
@@ -54,13 +54,12 @@ function companyIdentityKeys(value: string): Set<string> {
 
 export function partitionJobsByAppliedCompany(
   jobs: ScrapedJob[],
-  appliedCompanies: AppliedCompanyNames[],
+  appliedHistory: AppliedCompanyHistory[],
 ) {
   const appliedCompanyKeys = new Set<string>();
-
-  for (const company of appliedCompanies) {
-    for (const key of companyIdentityKeys(company.companyName)) appliedCompanyKeys.add(key);
-    for (const key of companyIdentityKeys(company.extractedCompanyName)) appliedCompanyKeys.add(key);
+  for (const history of appliedHistory) {
+    for (const key of companyIdentityKeys(history.companyName)) appliedCompanyKeys.add(key);
+    for (const key of companyIdentityKeys(history.extractedCompanyName)) appliedCompanyKeys.add(key);
   }
 
   const remainingJobs: ScrapedJob[] = [];
@@ -79,6 +78,5 @@ export function partitionJobsByAppliedCompany(
   return {
     remainingJobs,
     appliedJobs,
-    appliedCompanyKeys: [...appliedCompanyKeys],
   };
 }
