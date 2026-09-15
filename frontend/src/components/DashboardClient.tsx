@@ -1590,7 +1590,12 @@ function JobDetailPane({
         <textarea className="textarea" readOnly rows={8} value={event.jobDescription || "No description captured."} />
       </div>
 
-      <ResumePreview eventId={event.id} available={event.hasResumeFile} />
+      <ResumePreview
+        eventId={event.id}
+        available={event.hasResumeFile}
+        filename={event.resumeFilename}
+        mimeType={event.resumeMimeType}
+      />
 
       <div className="card-body detail-section">
         <div className="detail-section-head">

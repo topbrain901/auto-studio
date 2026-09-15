@@ -2433,6 +2433,14 @@ label.field {
   background: #d7d9df !important;
 }
 
+.pdf-preview-frame {
+  display: block;
+  width: 100%;
+  min-height: 70vh;
+  border: 0;
+  background: #fff;
+}
+
 .schedule-detail-list {
   display: grid;
   gap: 9px;
