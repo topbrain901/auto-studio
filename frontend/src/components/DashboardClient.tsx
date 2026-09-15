@@ -398,7 +398,7 @@ export function DashboardClient() {
   async function downloadResumeFile(event: ResumeEventDto) {
     setDownloadError("");
     if (!event.hasResumeFile) {
-      setDownloadError("This resume was synced before file storage was enabled. Re-download it from the extension to store the DOCX.");
+      setDownloadError("This resume was synced before file storage was enabled. Sync it again from the extension to store the PDF or DOCX file.");
       return;
     }
 
@@ -1533,7 +1533,7 @@ function JobDetailPane({
               <>
                 <span className="badge green">stored</span>{" "}
                 <span className="faint">
-                  {formatBytes(event.resumeFileSize)}
+                  {resumeFileTypeLabel(event)} · {formatBytes(event.resumeFileSize)}
                   {event.resumeStoredAt ? ` · ${new Date(event.resumeStoredAt).toLocaleString()}` : ""}
                 </span>
               </>
@@ -1710,6 +1710,7 @@ function ResumeFileActions({
   downloadingEventId: string | null;
 }) {
   const isDownloading = downloadingEventId === event.id;
+  const fileType = resumeFileTypeLabel(event);
   return event.hasResumeFile ? (
     <button
       className="button secondary compact"
@@ -1720,11 +1721,17 @@ function ResumeFileActions({
         void downloadResumeFile(event);
       }}
     >
-      {isDownloading ? "Downloading..." : "DOCX ↓"}
+      {isDownloading ? "Downloading..." : `${fileType} ↓`}
     </button>
   ) : (
     <span className="badge gray">not stored</span>
   );
+}
+
+function resumeFileTypeLabel(event: Pick<ResumeEventDto, "resumeFilename" | "resumeMimeType">) {
+  return event.resumeMimeType === "application/pdf" || /\.pdf$/i.test(event.resumeFilename)
+    ? "PDF"
+    : "DOCX";
 }
 
 function CopyBtn({ value, title }: { value: string; title?: string }) {
