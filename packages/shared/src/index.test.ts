@@ -1,9 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
+  APPLIED_APPLICATION_STATUSES,
+  APPLICATION_STATUSES,
+  APPLICATION_STATUS_RANK,
+  applicationStatusSchema,
   calendarEventInputSchema,
   calendarRangeQuerySchema,
   createApplicationEventSchema,
   filterAppliedJobsSchema,
+  isAppliedStatus,
   manualResumeEventSchema,
   normalizeCompanyIdentityKey,
   moveProgressBoardItemSchema,
@@ -14,6 +19,26 @@ import {
   resumeEventQuerySchema,
   updateApplicationEventSchema,
 } from "./index.js";
+
+describe("application statuses", () => {
+  it("orders TAILORED before APPLIED and centralizes applied semantics", () => {
+    expect(APPLICATION_STATUSES.slice(0, 3)).toEqual(["TAILORED", "APPLIED", "SCREENING"]);
+    expect(applicationStatusSchema.parse("TAILORED")).toBe("TAILORED");
+    expect(APPLICATION_STATUS_RANK.TAILORED).toBeLessThan(APPLICATION_STATUS_RANK.APPLIED);
+    expect(isAppliedStatus("TAILORED")).toBe(false);
+    expect(isAppliedStatus("APPLIED")).toBe(true);
+    expect(isAppliedStatus("WITHDRAWN")).toBe(true);
+    expect(APPLIED_APPLICATION_STATUSES).not.toContain("TAILORED");
+  });
+
+  it("keeps manual resume history creation defaulted to APPLIED", () => {
+    const parsed = manualResumeEventSchema.parse({
+      companyName: "Acme",
+      jobTitle: "Engineer",
+    });
+    expect(parsed.status).toBe("APPLIED");
+  });
+});
 
 describe("resumeDownloadEventSchema", () => {
   it("accepts extension metadata and applies defaults", () => {
@@ -27,6 +52,16 @@ describe("resumeDownloadEventSchema", () => {
     expect(parsed.sourceEvent).toBe("tailored_resume_downloaded");
     expect(parsed.keywords).toEqual([]);
     expect(parsed.fromCache).toBe(false);
+  });
+
+  it("accepts Jerry tailored-resume events", () => {
+    const parsed = resumeDownloadEventSchema.parse({
+      resumeFilename: "Jared Michael Blatt_Acme_Senior Engineer.docx",
+      idempotencyKey: "tailor:jerry-abc123",
+      sourceEvent: "jerry_tailored_resume",
+    });
+
+    expect(parsed.sourceEvent).toBe("jerry_tailored_resume");
   });
 
   it("accepts an optional resume file payload", () => {

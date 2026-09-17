@@ -1,9 +1,12 @@
 import { Prisma, type ApplicationStatus, type InterviewRoundType } from "@prisma/client";
-import type {
-  ApplicationEventDto,
-  CalendarEventDto,
-  CreateApplicationEventInput,
-  UpdateApplicationEventInput,
+import {
+  APPLICATION_STATUS_RANK,
+  isAppliedStatus,
+  type ApplicationStatus as SharedApplicationStatus,
+  type ApplicationEventDto,
+  type CalendarEventDto,
+  type CreateApplicationEventInput,
+  type UpdateApplicationEventInput,
 } from "@rorex/shared";
 import { prisma } from "../db.js";
 import {
@@ -13,17 +16,6 @@ import {
 } from "../utils/progressBoard.js";
 
 const TERMINAL_STATUSES: ApplicationStatus[] = ["OFFER", "REJECTED", "GHOSTED", "WITHDRAWN"];
-const STATUS_ORDER: ApplicationStatus[] = [
-  "APPLIED",
-  "SCREENING",
-  "HR_CALL",
-  "TECHNICAL",
-  "FINAL",
-  "OFFER",
-  "REJECTED",
-  "GHOSTED",
-  "WITHDRAWN",
-];
 
 export const applicationEventSelect = {
   id: true,
@@ -66,7 +58,9 @@ export function toApplicationEventDto(event: ApplicationEventForDto): Applicatio
 function shouldAdvanceStatus(current: ApplicationStatus, roundType: InterviewRoundType) {
   const next = statusForRoundType(roundType);
   if (!next || TERMINAL_STATUSES.includes(current)) return null;
-  return STATUS_ORDER.indexOf(next) > STATUS_ORDER.indexOf(current) ? next : null;
+  return APPLICATION_STATUS_RANK[next] > APPLICATION_STATUS_RANK[current as SharedApplicationStatus]
+    ? next
+    : null;
 }
 
 export async function createApplicationEvent(
@@ -78,7 +72,7 @@ export async function createApplicationEvent(
   return prisma.$transaction(async (tx) => {
     const application = await tx.tailoredResumeEvent.findFirst({
       where: { id: applicationId, userId },
-      select: { id: true, status: true },
+      select: { id: true, status: true, appliedAt: true },
     });
     if (!application) return null;
 
@@ -90,7 +84,13 @@ export async function createApplicationEvent(
       if (nextStatus) {
         await tx.tailoredResumeEvent.update({
           where: { id: application.id },
-          data: { status: nextStatus, statusUpdatedAt: new Date() },
+          data: {
+            status: nextStatus,
+            statusUpdatedAt: new Date(),
+            appliedAt: isAppliedStatus(nextStatus)
+              ? application.appliedAt ?? new Date()
+              : null,
+          },
         });
         await syncBoardItemToApplicationStatus(userId, application.id, nextStatus, tx);
       } else {
@@ -133,7 +133,7 @@ export async function updateApplicationEvent(
       },
       select: {
         ...applicationEventSelect,
-        application: { select: { status: true } },
+        application: { select: { status: true, appliedAt: true } },
       },
     });
     if (!event) return null;
@@ -152,7 +152,13 @@ export async function updateApplicationEvent(
     if (nextStatus) {
       await tx.tailoredResumeEvent.update({
         where: { id: applicationId },
-        data: { status: nextStatus, statusUpdatedAt: new Date() },
+        data: {
+          status: nextStatus,
+          statusUpdatedAt: new Date(),
+          appliedAt: isAppliedStatus(nextStatus)
+            ? event.application.appliedAt ?? new Date()
+            : null,
+        },
       });
       await syncBoardItemToApplicationStatus(userId, applicationId, nextStatus, tx);
     }

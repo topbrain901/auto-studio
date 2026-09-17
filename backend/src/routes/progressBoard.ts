@@ -3,6 +3,7 @@ import { Prisma, type ApplicationStatus } from "@prisma/client";
 import {
   createProgressBoardItemSchema,
   createProgressStageSchema,
+  isAppliedStatus,
   moveProgressBoardItemSchema,
   progressBoardCandidatesQuerySchema,
   progressBoardQuerySchema,
@@ -285,7 +286,12 @@ progressBoardRouter.patch("/progress-board/items/:itemId", requireAuth, async (r
       const [item, targetStage] = await Promise.all([
         tx.progressBoardItem.findFirst({
           where: { id: itemId, userId },
-          select: { id: true, eventId: true, stageId: true },
+          select: {
+            id: true,
+            eventId: true,
+            stageId: true,
+            event: { select: { appliedAt: true } },
+          },
         }),
         tx.progressStage.findFirst({
           where: { id: input.stageId, userId },
@@ -322,7 +328,13 @@ progressBoardRouter.patch("/progress-board/items/:itemId", requireAuth, async (r
       if (targetStage.isSystem && targetStage.status) {
         await tx.tailoredResumeEvent.update({
           where: { id: item.eventId },
-          data: { status: targetStage.status, statusUpdatedAt: new Date() },
+          data: {
+            status: targetStage.status,
+            statusUpdatedAt: new Date(),
+            appliedAt: isAppliedStatus(targetStage.status)
+              ? item.event.appliedAt ?? new Date()
+              : null,
+          },
         });
       }
 

@@ -484,6 +484,11 @@ label.field {
 
 /* ---------- Application status ---------- */
 
+.st-tailored {
+  background: rgba(147, 197, 253, 0.14);
+  color: #93c5fd;
+}
+
 .st-applied {
   background: var(--brand-soft);
   color: var(--brand-strong);
@@ -1284,6 +1289,10 @@ label.field {
 .pipeline-card .rank-row {
   padding-top: 7px;
   padding-bottom: 7px;
+}
+
+.pipeline-card .rank-bar i.st-tailored {
+  background: #93c5fd;
 }
 
 .pipeline-card .rank-bar i.st-applied {

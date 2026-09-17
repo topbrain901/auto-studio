@@ -1,5 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { clearAccessToken, getAccessToken, setAccessToken } from "./api.js";
+import {
+  clearAccessToken,
+  filenameFromContentDisposition,
+  getAccessToken,
+  setAccessToken,
+} from "./api.js";
 
 describe("access token localStorage persistence", () => {
   beforeEach(() => {
@@ -20,5 +25,22 @@ describe("access token localStorage persistence", () => {
 
     clearAccessToken();
     expect(getAccessToken()).toBe("");
+  });
+});
+
+describe("Content-Disposition filename parsing", () => {
+  it("prefers filename* and normalizes legacy double encoding", () => {
+    expect(filenameFromContentDisposition(
+      "attachment; filename=\"wrong.docx\"; filename*=UTF-8''Acme_Senior%2520Engineer.pdf",
+    )).toBe("Acme_Senior Engineer.pdf");
+  });
+
+  it("falls back safely when an encoded filename is malformed", () => {
+    expect(filenameFromContentDisposition(
+      "attachment; filename*=UTF-8''resume%E0%A4%A.pdf",
+    )).toBe("resume%E0%A4%A.pdf");
+    expect(filenameFromContentDisposition(
+      "attachment; filename=Acme%20Engineer.docx",
+    )).toBe("Acme Engineer.docx");
   });
 });

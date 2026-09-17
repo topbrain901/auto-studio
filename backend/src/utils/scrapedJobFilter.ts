@@ -1,8 +1,14 @@
-import { normalizeCompanyIdentityKey, type ScrapedJob } from "@rorex/shared";
+import {
+  isAppliedStatus,
+  normalizeCompanyIdentityKey,
+  type ApplicationStatus,
+  type ScrapedJob,
+} from "@rorex/shared";
 
 export type AppliedCompanyHistory = {
   companyName: string;
   extractedCompanyName: string;
+  status: ApplicationStatus;
 };
 
 function companyIdentityKeys(value: string): Set<string> {
@@ -58,6 +64,7 @@ export function partitionJobsByAppliedCompany(
 ) {
   const appliedCompanyKeys = new Set<string>();
   for (const history of appliedHistory) {
+    if (!isAppliedStatus(history.status)) continue;
     for (const key of companyIdentityKeys(history.companyName)) appliedCompanyKeys.add(key);
     for (const key of companyIdentityKeys(history.extractedCompanyName)) appliedCompanyKeys.add(key);
   }

@@ -21,9 +21,13 @@ export function filterBoardItems(items: ProgressBoardItem[], query: string) {
   });
 }
 
+export function isVisibleProgressStage(stage: ProgressStage) {
+  return stage.status !== "APPLIED";
+}
+
 export function orderedStages(stages: ProgressStage[]) {
   return stages
-    .filter((stage) => stage.status !== "APPLIED")
+    .filter(isVisibleProgressStage)
     .sort((left, right) => left.position - right.position);
 }
 

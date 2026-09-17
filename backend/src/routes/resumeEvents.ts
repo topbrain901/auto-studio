@@ -3,6 +3,7 @@ import { Prisma } from "@prisma/client";
 import {
   applicationSubmittedSchema,
   createApplicationEventSchema,
+  isAppliedStatus,
   manualResumeEventSchema,
   resumeDownloadEventSchema,
   resumeEventQuerySchema,
@@ -29,8 +30,12 @@ import {
   splitSearchTerms,
   type ResumeEventSearchIds,
 } from "../utils/resumeEventSearch.js";
+import {
+  canonicalResumeFilename,
+  contentDispositionAttachment,
+  DOCX_MIME,
+} from "../utils/resumeFilename.js";
 
-const RESUME_DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 const MAX_RESUME_FILE_BYTES = 6 * 1024 * 1024;
 const MAX_SCREENSHOT_BYTES = 3 * 1024 * 1024;
 
@@ -144,30 +149,10 @@ function decodeResumeFile(file: ResumeFilePayload | undefined, fallbackFilename:
   return {
     bytes,
     filename: file.filename || fallbackFilename,
-    mimeType: file.mimeType || RESUME_DOCX_MIME,
+    mimeType: file.mimeType || DOCX_MIME,
     size: bytes.length,
     storedAt: new Date(),
   };
-}
-
-function contentDisposition(filename: string) {
-  const fallback = (filename || "resume.docx").replace(/[^\x20-\x7E]/g, "_").replace(/["\\]/g, "");
-  return `attachment; filename="${fallback}"; filename*=UTF-8''${encodeURIComponent(filename || "resume.docx")}`;
-}
-
-function sanitizeFilenamePart(value: string) {
-  return value
-    .replace(/[\\/:*?"<>|#,;!@#$%^&+=]+/g, "")
-    .replace(/[.,()-]+/g, " ")
-    .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, 80);
-}
-
-function defaultResumeFilename(companyName: string, jobTitle: string) {
-  const company = sanitizeFilenamePart(companyName) || "Company";
-  const title = sanitizeFilenamePart(jobTitle) || "Role";
-  return `${company}_${title}_manual.docx`;
 }
 
 function isUniqueJobUrlConflict(error: unknown) {
@@ -278,9 +263,17 @@ resumeEventsRouter.post("/extension/resume-download", requireExtensionAuth, asyn
       where: { userId_idempotencyKey: { userId, idempotencyKey } },
       select: { id: true },
     });
-    const created = !existingByKey;
+    const initiallyCreated = !existingByKey;
 
+    const effectiveCompanyName = input.companyName || input.extractedCompanyName;
+    const effectiveJobTitle = input.jobTitle || input.extractedJobTitle;
     const resumeFile = decodeResumeFile(input.resumeFile, input.resumeFilename);
+    const canonicalFilename = canonicalResumeFilename({
+      companyName: effectiveCompanyName,
+      jobTitle: effectiveJobTitle,
+      mimeType: resumeFile?.mimeType,
+      sourceFilenames: [resumeFile?.filename, input.resumeFilename],
+    });
     const jdScreenshot = decodeScreenshot(input.jdScreenshot);
     const resumeScreenshot = decodeScreenshot(input.resumeScreenshot);
     const screenshotCreate = jdScreenshot
@@ -319,72 +312,89 @@ resumeEventsRouter.post("/extension/resume-download", requireExtensionAuth, asyn
           resumeStoredAt: resumeFile.storedAt,
         }
       : {};
-    const appliedAt = input.appliedAt ? new Date(input.appliedAt) : null;
-    // Every resume event from the extension counts as an application. Set the
-    // status to APPLIED explicitly instead of relying on the column default, so
-    // records are correct even against a database whose default still predates
-    // the TAILORED removal (TAILORED no longer exists in the app).
-    const statusOnCreate: ApplicationStatus = "APPLIED";
-    const event = await prisma.tailoredResumeEvent.upsert({
-      where: {
-        userId_idempotencyKey: {
-          userId,
-          idempotencyKey,
-        },
-      },
-      create: {
-        userId,
-        jobUrl,
-        jobDescription: input.jobDescription || "",
-        companyName: input.companyName || input.extractedCompanyName || "",
-        jobTitle: input.jobTitle || input.extractedJobTitle || "",
-        recruiterPhone: input.recruiterPhone || "",
-        recruiterName: input.recruiterName ?? null,
-        recruiterEmail: input.recruiterEmail?.trim() || null,
-        status: statusOnCreate,
-        appliedAt,
-        statusUpdatedAt: appliedAt ?? undefined,
-        resumeFilename: input.resumeFilename,
-        downloadId: input.downloadId == null ? null : String(input.downloadId),
-        sourceEvent: input.sourceEvent,
-        extractedCompanyName: input.extractedCompanyName || "",
-        extractedJobTitle: input.extractedJobTitle || "",
-        keywords: input.keywords,
-        fromCache: input.fromCache,
-        skippedDownload: input.skippedDownload,
-        ...resumeFileCreate,
-        ...screenshotCreate,
-        ...resumeScreenshotCreate,
-        resumeJson: input.resumeJson ? (input.resumeJson as Prisma.InputJsonValue) : undefined,
-        idempotencyKey,
-        occurredAt: input.occurredAt ? new Date(input.occurredAt) : new Date(),
-      },
-      update: {
-        jobUrl,
-        jobDescription: input.jobDescription || undefined,
-        companyName: input.companyName || input.extractedCompanyName || undefined,
-        jobTitle: input.jobTitle || input.extractedJobTitle || undefined,
-        recruiterPhone: input.recruiterPhone || undefined,
-        recruiterName: input.recruiterName ?? undefined,
-        recruiterEmail: input.recruiterEmail?.trim() || undefined,
-        ...(appliedAt
-          ? { status: "APPLIED" as ApplicationStatus, appliedAt, statusUpdatedAt: new Date() }
-          : {}),
-        resumeFilename: input.resumeFilename,
-        downloadId: input.downloadId == null ? null : String(input.downloadId),
-        sourceEvent: input.sourceEvent,
-        extractedCompanyName: input.extractedCompanyName || undefined,
-        extractedJobTitle: input.extractedJobTitle || undefined,
-        keywords: input.keywords,
-        fromCache: input.fromCache,
-        skippedDownload: input.skippedDownload,
-        ...resumeFileUpdate,
-        ...screenshotUpdate,
-        ...resumeScreenshotUpdate,
-        resumeJson: input.resumeJson ? (input.resumeJson as Prisma.InputJsonValue) : undefined,
-      },
-      select: resumeEventDtoSelect,
-    });
+    // A resume download tracks a tailored role, but it is not an application
+    // until the extension confirms submission through application-submitted.
+    const statusOnCreate: ApplicationStatus = "TAILORED";
+    const safeUpdateData = {
+      jobUrl,
+      jobDescription: input.jobDescription || undefined,
+      companyName: input.companyName || input.extractedCompanyName || undefined,
+      jobTitle: input.jobTitle || input.extractedJobTitle || undefined,
+      recruiterPhone: input.recruiterPhone || undefined,
+      recruiterName: input.recruiterName ?? undefined,
+      recruiterEmail: input.recruiterEmail?.trim() || undefined,
+      resumeFilename: canonicalFilename,
+      downloadId: input.downloadId == null ? null : String(input.downloadId),
+      sourceEvent: input.sourceEvent,
+      extractedCompanyName: input.extractedCompanyName || undefined,
+      extractedJobTitle: input.extractedJobTitle || undefined,
+      keywords: input.keywords,
+      fromCache: input.fromCache,
+      skippedDownload: input.skippedDownload,
+      ...resumeFileUpdate,
+      ...screenshotUpdate,
+      ...resumeScreenshotUpdate,
+      resumeJson: input.resumeJson ? (input.resumeJson as Prisma.InputJsonValue) : undefined,
+    } satisfies Prisma.TailoredResumeEventUpdateInput;
+    const { event, created } = await (async () => {
+      try {
+        const upserted = await prisma.tailoredResumeEvent.upsert({
+          where: {
+            userId_idempotencyKey: {
+              userId,
+              idempotencyKey,
+            },
+          },
+          create: {
+            userId,
+            jobUrl,
+            jobDescription: input.jobDescription || "",
+            companyName: input.companyName || input.extractedCompanyName || "",
+            jobTitle: input.jobTitle || input.extractedJobTitle || "",
+            recruiterPhone: input.recruiterPhone || "",
+            recruiterName: input.recruiterName ?? null,
+            recruiterEmail: input.recruiterEmail?.trim() || null,
+            status: statusOnCreate,
+            appliedAt: null,
+            statusUpdatedAt: new Date(),
+            resumeFilename: canonicalFilename,
+            downloadId: input.downloadId == null ? null : String(input.downloadId),
+            sourceEvent: input.sourceEvent,
+            extractedCompanyName: input.extractedCompanyName || "",
+            extractedJobTitle: input.extractedJobTitle || "",
+            keywords: input.keywords,
+            fromCache: input.fromCache,
+            skippedDownload: input.skippedDownload,
+            ...resumeFileCreate,
+            ...screenshotCreate,
+            ...resumeScreenshotCreate,
+            resumeJson: input.resumeJson ? (input.resumeJson as Prisma.InputJsonValue) : undefined,
+            idempotencyKey,
+            occurredAt: input.occurredAt ? new Date(input.occurredAt) : new Date(),
+          },
+          update: safeUpdateData,
+          select: resumeEventDtoSelect,
+        });
+        return { event: upserted, created: initiallyCreated };
+      } catch (error) {
+        if (!isUniqueJobUrlConflict(error)) throw error;
+
+        // Another exact-URL request can win after our initial lookup but before
+        // this insert. Apply this caller's safe payload to that canonical row
+        // without changing its lifecycle, idempotency key, or board progress.
+        const winner = await prisma.tailoredResumeEvent.findFirst({
+          where: { userId, jobUrl },
+          select: { id: true },
+        });
+        if (!winner) throw error;
+        const updatedWinner = await prisma.tailoredResumeEvent.update({
+          where: { id: winner.id },
+          data: safeUpdateData,
+          select: resumeEventDtoSelect,
+        });
+        return { event: updatedWinner, created: false };
+      }
+    })();
     await syncBoardItemToApplicationStatus(userId, event.id, event.status);
 
     res.status(created ? 201 : 200).json({ event: toResumeEventDto(event), created });
@@ -452,6 +462,11 @@ resumeEventsRouter.get("/resume-events/:id/download", requireAuth, async (req, r
     const event = await prisma.tailoredResumeEvent.findFirst({
       where: { id, userId: req.user!.id },
       select: {
+        id: true,
+        companyName: true,
+        jobTitle: true,
+        extractedCompanyName: true,
+        extractedJobTitle: true,
         resumeFilename: true,
         resumeJson: true,
         resumeFile: true,
@@ -465,8 +480,20 @@ resumeEventsRouter.get("/resume-events/:id/download", requireAuth, async (req, r
     }
 
     if (event.resumeFile) {
-      res.setHeader("Content-Type", event.resumeMimeType || RESUME_DOCX_MIME);
-      res.setHeader("Content-Disposition", contentDisposition(event.resumeFilename));
+      const filename = canonicalResumeFilename({
+        companyName: event.companyName || event.extractedCompanyName,
+        jobTitle: event.jobTitle || event.extractedJobTitle,
+        mimeType: event.resumeMimeType,
+        sourceFilenames: [event.resumeFilename],
+      });
+      if (filename !== event.resumeFilename) {
+        await prisma.tailoredResumeEvent.update({
+          where: { id: event.id },
+          data: { resumeFilename: filename },
+        });
+      }
+      res.setHeader("Content-Type", event.resumeMimeType || DOCX_MIME);
+      res.setHeader("Content-Disposition", contentDispositionAttachment(filename));
       if (event.resumeFileSize) res.setHeader("Content-Length", String(event.resumeFileSize));
       res.send(Buffer.from(event.resumeFile));
       return;
@@ -474,8 +501,20 @@ resumeEventsRouter.get("/resume-events/:id/download", requireAuth, async (req, r
 
     if (event.resumeJson) {
       const bytes = buildResumeDocx(event.resumeJson);
-      res.setHeader("Content-Type", RESUME_DOCX_MIME);
-      res.setHeader("Content-Disposition", contentDisposition(event.resumeFilename));
+      const filename = canonicalResumeFilename({
+        companyName: event.companyName || event.extractedCompanyName,
+        jobTitle: event.jobTitle || event.extractedJobTitle,
+        mimeType: DOCX_MIME,
+        sourceFilenames: [event.resumeFilename],
+      });
+      if (filename !== event.resumeFilename) {
+        await prisma.tailoredResumeEvent.update({
+          where: { id: event.id },
+          data: { resumeFilename: filename },
+        });
+      }
+      res.setHeader("Content-Type", DOCX_MIME);
+      res.setHeader("Content-Disposition", contentDispositionAttachment(filename));
       res.setHeader("Content-Length", String(bytes.length));
       res.send(Buffer.from(bytes));
       return;
@@ -520,9 +559,19 @@ resumeEventsRouter.post("/resume-events", requireAuth, async (req, res, next) =>
   try {
     const input = manualResumeEventSchema.parse(req.body);
     const status = input.status || "APPLIED";
-    const appliedAt = input.appliedAt ? new Date(input.appliedAt) : status === "APPLIED" ? new Date() : null;
-    const fallbackFilename = input.resumeFilename?.trim() || defaultResumeFilename(input.companyName, input.jobTitle);
+    const appliedAt = isAppliedStatus(status)
+      ? input.appliedAt
+        ? new Date(input.appliedAt)
+        : new Date()
+      : null;
+    const fallbackFilename = input.resumeFilename?.trim() || "resume.docx";
     const resumeFile = decodeResumeFile(input.resumeFile, fallbackFilename);
+    const canonicalFilename = canonicalResumeFilename({
+      companyName: input.companyName,
+      jobTitle: input.jobTitle,
+      mimeType: resumeFile?.mimeType,
+      sourceFilenames: [resumeFile?.filename, input.resumeFilename],
+    });
     const event = await prisma.$transaction(async (tx) => {
       const created = await tx.tailoredResumeEvent.create({
         data: {
@@ -538,7 +587,7 @@ resumeEventsRouter.post("/resume-events", requireAuth, async (req, res, next) =>
           appliedAt,
           statusUpdatedAt: new Date(),
           notes: input.notes ?? null,
-          resumeFilename: resumeFile?.filename || fallbackFilename,
+          resumeFilename: canonicalFilename,
           ...(resumeFile ? {
             resumeFile: resumeFile.bytes,
             resumeMimeType: resumeFile.mimeType,
@@ -650,9 +699,7 @@ resumeEventsRouter.get("/extension/company-lookup", requireExtensionAuth, async 
       }));
 
     const resolvedName = jobs[0]!.companyName || companyName;
-    // Every stored job now defaults to APPLIED (or a later pipeline stage), so
-    // any match means the user has already applied at this company.
-    const anyApplied = jobs.length > 0;
+    const anyApplied = jobs.some((job) => isAppliedStatus(job.status));
     res.json({ found: true, companyName: resolvedName, companyCount: companyKeys.size, anyApplied, jobs });
   } catch (error) {
     next(error);
@@ -746,6 +793,7 @@ resumeEventsRouter.post("/extension/application-submitted", requireExtensionAuth
 
     const rawJobUrl = (input.jobUrl || "").trim();
     const jobUrl = rawJobUrl && isValidUrl(rawJobUrl) ? normalizeJobUrl(rawJobUrl) : "";
+    const jobUrlCandidates = Array.from(new Set([jobUrl, rawJobUrl].filter(Boolean)));
     const companyName = (input.companyName || "").trim();
 
     let event: { id: string; status: ApplicationStatus } | null = null;
@@ -759,13 +807,13 @@ resumeEventsRouter.post("/extension/application-submitted", requireExtensionAuth
       event = await prisma.tailoredResumeEvent.findFirst({
         where: {
           userId,
-          OR: [{ jobUrl }, { jobUrl: rawJobUrl }],
+          OR: jobUrlCandidates.map((candidate) => ({ jobUrl: candidate })),
         },
         orderBy: { createdAt: "desc" },
         select: matchSelect,
       });
     }
-    if (!event && companyName && input.jobTitle) {
+    if (!event && !rawJobUrl && companyName && input.jobTitle) {
       event = await prisma.tailoredResumeEvent.findFirst({
         where: {
           userId,
@@ -775,7 +823,9 @@ resumeEventsRouter.post("/extension/application-submitted", requireExtensionAuth
           ],
           jobTitle: { equals: input.jobTitle, mode: "insensitive" },
         },
-        orderBy: { createdAt: "desc" },
+        // The enum is ordered with TAILORED first, so submit the most recent
+        // unsubmitted match before considering historical applications.
+        orderBy: [{ status: "asc" }, { createdAt: "desc" }],
         select: matchSelect,
       });
     }
@@ -806,28 +856,41 @@ resumeEventsRouter.post("/extension/application-submitted", requireExtensionAuth
       return;
     }
 
-    // APPLIED is the baseline status; if the event has already moved to a later
-    // pipeline stage, don't drag it back — just report the match.
-    if (event.status !== "APPLIED") {
+    // Submission is idempotent once the role is APPLIED or later. In
+    // particular, retries must not replace the original appliedAt timestamp.
+    if (isAppliedStatus(event.status)) {
       await syncBoardItemToApplicationStatus(userId, event.id, event.status);
       res.status(200).json({ matched: true, updated: false, eventId: event.id, status: event.status });
       return;
     }
 
-    const updated = await prisma.$transaction(async (tx) => {
-      const updatedEvent = await tx.tailoredResumeEvent.update({
-        where: { id: event.id },
+    const result = await prisma.$transaction(async (tx) => {
+      const transition = await tx.tailoredResumeEvent.updateMany({
+        where: { id: event.id, userId, status: "TAILORED" },
         data: {
           status: "APPLIED",
           appliedAt: input.appliedAt ? new Date(input.appliedAt) : new Date(),
           statusUpdatedAt: new Date(),
         },
+      });
+      const current = await tx.tailoredResumeEvent.findUnique({
+        where: { id: event.id },
         select: matchSelect,
       });
-      await syncBoardItemToApplicationStatus(userId, event.id, "APPLIED", tx);
-      return updatedEvent;
+      if (!current) return null;
+      await syncBoardItemToApplicationStatus(userId, event.id, current.status, tx);
+      return { event: current, updated: transition.count === 1 };
     });
-    res.status(200).json({ matched: true, updated: true, eventId: updated.id, status: updated.status });
+    if (!result) {
+      res.status(200).json({ matched: false, updated: false });
+      return;
+    }
+    res.status(200).json({
+      matched: true,
+      updated: result.updated,
+      eventId: result.event.id,
+      status: result.event.status,
+    });
   } catch (error) {
     next(error);
   }
@@ -839,7 +902,15 @@ resumeEventsRouter.patch("/resume-events/:id", requireAuth, async (req, res, nex
     const input = updateApplicationSchema.parse(req.body);
     const existing = await prisma.tailoredResumeEvent.findFirst({
       where: { id, userId: req.user!.id },
-      select: { id: true, status: true, appliedAt: true },
+      select: {
+        id: true,
+        status: true,
+        appliedAt: true,
+        companyName: true,
+        jobTitle: true,
+        resumeFilename: true,
+        resumeMimeType: true,
+      },
     });
     if (!existing) {
       res.status(404).json({ error: "Resume event not found." });
@@ -851,24 +922,45 @@ resumeEventsRouter.patch("/resume-events/:id", requireAuth, async (req, res, nex
     if (input.jobDescription !== undefined) data.jobDescription = input.jobDescription;
     if (input.companyName !== undefined) data.companyName = input.companyName;
     if (input.jobTitle !== undefined) data.jobTitle = input.jobTitle;
+    const nextStatus = input.status ?? existing.status;
     if (input.status !== undefined && input.status !== existing.status) {
       data.status = input.status;
       data.statusUpdatedAt = new Date();
-      if (input.status === "APPLIED" && !existing.appliedAt) data.appliedAt = new Date();
     }
-    if (input.appliedAt !== undefined) data.appliedAt = input.appliedAt ? new Date(input.appliedAt) : null;
+    if (!isAppliedStatus(nextStatus)) {
+      data.appliedAt = null;
+    } else if (input.appliedAt) {
+      data.appliedAt = new Date(input.appliedAt);
+    } else if (!existing.appliedAt) {
+      data.appliedAt = new Date();
+    }
     if (input.notes !== undefined) data.notes = input.notes;
     if (input.recruiterName !== undefined) data.recruiterName = input.recruiterName;
     if (input.recruiterEmail !== undefined) data.recruiterEmail = input.recruiterEmail;
     if (input.recruiterPhone !== undefined) data.recruiterPhone = input.recruiterPhone;
-    if (input.resumeFilename !== undefined) data.resumeFilename = input.resumeFilename;
-    const resumeFile = decodeResumeFile(input.resumeFile, input.resumeFilename || "resume.docx");
+    const resumeFile = decodeResumeFile(
+      input.resumeFile,
+      input.resumeFilename || existing.resumeFilename || "resume.docx",
+    );
     if (resumeFile) {
-      data.resumeFilename = resumeFile.filename;
+      data.resumeFilename = canonicalResumeFilename({
+        companyName: input.companyName ?? existing.companyName,
+        jobTitle: input.jobTitle ?? existing.jobTitle,
+        mimeType: resumeFile.mimeType,
+        sourceFilenames: [resumeFile.filename, input.resumeFilename, existing.resumeFilename],
+      });
       data.resumeFile = resumeFile.bytes;
       data.resumeMimeType = resumeFile.mimeType;
       data.resumeFileSize = resumeFile.size;
       data.resumeStoredAt = resumeFile.storedAt;
+    } else if (input.resumeFilename !== undefined) {
+      data.resumeFilename = canonicalResumeFilename({
+        companyName: input.companyName ?? existing.companyName,
+        jobTitle: input.jobTitle ?? existing.jobTitle,
+        mimeType: existing.resumeMimeType,
+        // Preserve the known existing type when MIME metadata is absent.
+        sourceFilenames: [existing.resumeFilename, input.resumeFilename],
+      });
     }
 
     const event = await prisma.$transaction(async (tx) => {

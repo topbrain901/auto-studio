@@ -3,6 +3,7 @@ import type { ApplicationEventDto, ProgressBoardItem, ProgressStage } from "./ap
 import {
   destinationPosition,
   filterBoardItems,
+  isVisibleProgressStage,
   itemsForStage,
   orderedStages,
   progressEvents,
@@ -15,13 +16,16 @@ const item = (id: string, stageId: string, position: number) =>
 describe("progress board helpers", () => {
   it("orders stages and cards without mutating API arrays", () => {
     const stages = [
-      { id: "later", position: 2, status: "HR_CALL" },
-      { id: "applied", position: 0, status: "APPLIED" },
-      { id: "first", position: 1, status: "SCREENING" },
+      { id: "later", position: 3, status: "HR_CALL" },
+      { id: "applied", position: 1, status: "APPLIED" },
+      { id: "tailored", position: 0, status: "TAILORED" },
+      { id: "first", position: 2, status: "SCREENING" },
     ] as ProgressStage[];
     const items = [item("second", "first", 4), item("other", "later", 0), item("first", "first", 1)];
 
-    expect(orderedStages(stages).map((stage) => stage.id)).toEqual(["first", "later"]);
+    expect(orderedStages(stages).map((stage) => stage.id)).toEqual(["tailored", "first", "later"]);
+    expect(isVisibleProgressStage(stages[2]!)).toBe(true);
+    expect(isVisibleProgressStage(stages[1]!)).toBe(false);
     expect(itemsForStage(items, "first").map((entry) => entry.id)).toEqual(["first", "second"]);
     expect(stages[0]?.id).toBe("later");
   });

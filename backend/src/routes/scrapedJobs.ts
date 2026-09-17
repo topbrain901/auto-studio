@@ -1,5 +1,8 @@
 import { Router } from "express";
-import { filterAppliedJobsSchema } from "@rorex/shared";
+import {
+  APPLIED_APPLICATION_STATUSES,
+  filterAppliedJobsSchema,
+} from "@rorex/shared";
 import { requireExtensionAuth } from "../auth/middleware.js";
 import { prisma } from "../db.js";
 import { partitionJobsByAppliedCompany } from "../utils/scrapedJobFilter.js";
@@ -10,10 +13,14 @@ scrapedJobsRouter.post("/filter-applied", requireExtensionAuth, async (req, res,
   try {
     const { jobs } = filterAppliedJobsSchema.parse(req.body);
     const appliedHistory = await prisma.tailoredResumeEvent.findMany({
-      where: { userId: req.user!.id },
+      where: {
+        userId: req.user!.id,
+        status: { in: [...APPLIED_APPLICATION_STATUSES] },
+      },
       select: {
         companyName: true,
         extractedCompanyName: true,
+        status: true,
       },
     });
 

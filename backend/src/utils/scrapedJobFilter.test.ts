@@ -35,6 +35,7 @@ function history(overrides: Partial<AppliedCompanyHistory>): AppliedCompanyHisto
   return {
     companyName: "",
     extractedCompanyName: "",
+    status: "APPLIED",
     ...overrides,
   };
 }
@@ -65,6 +66,15 @@ describe("partitionJobsByAppliedCompany", () => {
 
     expect(result.appliedJobs.map((job) => job.jobrightId)).toEqual(["jr-1"]);
     expect(result.remainingJobs.map((job) => job.jobrightId)).toEqual(["jr-2", "jr-3"]);
+  });
+
+  it("does not treat a tailored resume as applied history", () => {
+    const result = partitionJobsByAppliedCompany(jobs, [
+      history({ companyName: "Acme", status: "TAILORED" }),
+    ]);
+
+    expect(result.appliedJobs).toEqual([]);
+    expect(result.remainingJobs).toHaveLength(3);
   });
 
   it("avoids company substring false positives", () => {

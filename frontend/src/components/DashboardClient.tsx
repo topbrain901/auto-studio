@@ -1,5 +1,6 @@
 import {
   APPLICATION_STATUSES,
+  isAppliedStatus,
   type ApplicationStatus,
   type AuthUser,
   type DashboardStatsDto,
@@ -48,6 +49,7 @@ type IconName =
   | "trend";
 
 const STATUS_LABELS: Record<ApplicationStatus, string> = {
+  TAILORED: "Tailored",
   APPLIED: "Applied",
   SCREENING: "Screening",
   HR_CALL: "HR call",
@@ -60,6 +62,7 @@ const STATUS_LABELS: Record<ApplicationStatus, string> = {
 };
 
 const STATUS_CLASS: Record<ApplicationStatus, string> = {
+  TAILORED: "st-tailored",
   APPLIED: "st-applied",
   SCREENING: "st-screening",
   HR_CALL: "st-hr-call",
@@ -675,8 +678,8 @@ function Overview({
       </div>
 
       <div className="kpi-row">
-        <Kpi label="This week" value={stats.eventsThisWeek} hint={`${stats.eventsToday} added today`} icon="calendar" tone="blue" />
-        <Kpi label="This month" value={stats.eventsThisMonth} hint={`${stats.avgPerDay} daily average`} icon="trend" tone="violet" />
+        <Kpi label="Tracked this week" value={stats.eventsThisWeek} hint={`${stats.eventsToday} tracked today`} icon="calendar" tone="blue" />
+        <Kpi label="Tracked this month" value={stats.eventsThisMonth} hint={`${stats.avgPerDay} daily average`} icon="trend" tone="violet" />
         <Kpi label="In interviews" value={activeInterviews} hint="Active opportunities" icon="briefcase" tone="amber" />
         <Kpi label="Offers" value={stats.statusCounts.OFFER} hint="All-time offers" icon="check" tone="green" />
       </div>
@@ -686,7 +689,7 @@ function Overview({
           <section className="panel activity-card">
             <div className="card-head">
               <div>
-                <h3>Application activity</h3>
+                <h3>Tracked role activity</h3>
                 <span className="card-subtitle">See how consistently you’re building your pipeline.</span>
               </div>
               <div className="segmented-control" aria-label="Activity range">
@@ -697,7 +700,7 @@ function Overview({
             {activityRows.some((row) => row.count > 0) ? (
               <div className="bars">
                 {activityRows.map((row) => (
-                  <div className="bar-col" key={row.key} title={`${row.label}: ${row.count} applications`}>
+                  <div className="bar-col" key={row.key} title={`${row.label}: ${row.count} roles tracked`}>
                     <span className="bar-value">{row.count}</span>
                     <span className="bar" style={{ height: `${Math.max(5, (row.count / maxActivity) * 100)}%` }} />
                     <span className="bar-label">{row.label}</span>
@@ -705,14 +708,14 @@ function Overview({
                 ))}
               </div>
             ) : (
-              <p className="empty">No applications in this period yet.</p>
+              <p className="empty">No roles tracked in this period yet.</p>
             )}
           </section>
 
           <section className="panel recent-card">
             <div className="card-head">
               <div>
-                <h3>Recent applications</h3>
+                <h3>Recent tracked roles</h3>
                 <span className="card-subtitle">Your latest synced opportunities.</span>
               </div>
               <button className="text-button" type="button" onClick={openHistory}>View all <AppIcon name="arrow" size={14} /></button>
@@ -737,8 +740,8 @@ function Overview({
               {!stats.recentEvents.length ? (
                 <div className="friendly-empty">
                   <span className="empty-icon"><AppIcon name="briefcase" size={22} /></span>
-                  <strong>No applications yet</strong>
-                  <span>Your latest applications will appear here.</span>
+                  <strong>No tracked roles yet</strong>
+                  <span>Your latest tailored and applied roles will appear here.</span>
                 </div>
               ) : null}
             </div>
@@ -757,7 +760,7 @@ function Overview({
             <div className="snapshot-list">
               <div className="snapshot-row">
                 <span className="snapshot-row-icon blue"><AppIcon name="target" size={17} /></span>
-                <span><strong>{stats.totalEvents.toLocaleString()}</strong><small>Total applications tracked</small></span>
+                <span><strong>{stats.totalEvents.toLocaleString()}</strong><small>Total roles tracked</small></span>
               </div>
               <div className="snapshot-row">
                 <span className="snapshot-row-icon green"><AppIcon name="phone" size={17} /></span>
@@ -878,8 +881,8 @@ function PipelineCard({ statusCounts }: { statusCounts: Record<ApplicationStatus
     <section className="panel pipeline-card">
       <div className="card-head">
         <div>
-          <h3>Application pipeline</h3>
-          <span className="card-subtitle">Current status of all tracked roles.</span>
+          <h3>Tracked role pipeline</h3>
+          <span className="card-subtitle">Tailored resumes and submitted applications by current status.</span>
         </div>
         <span className="pipeline-total">{total.toLocaleString()} total</span>
       </div>
@@ -1329,7 +1332,7 @@ function ManualResumeHistoryForm({
       <div className="card-head">
         <div>
           <h3>{mode === "edit" ? "Edit resume history" : "Add resume history"}</h3>
-          <span className="faint">Attach the DOCX used for this application so it can be previewed and downloaded later.</span>
+          <span className="faint">Attach the DOCX used for this tracked role so it can be previewed and downloaded later.</span>
         </div>
         <button className="button ghost compact" type="button" onClick={onCancel}>
           Cancel
@@ -1346,7 +1349,18 @@ function ManualResumeHistoryForm({
         </label>
         <label className="field">
           Status
-          <select className="select" value={state.status} onChange={(change) => updateField("status", change.target.value as ApplicationStatus)}>
+          <select
+            className="select"
+            value={state.status}
+            onChange={(change) => {
+              const status = change.target.value as ApplicationStatus;
+              setState((current) => ({
+                ...current,
+                status,
+                appliedAt: isAppliedStatus(status) ? current.appliedAt : "",
+              }));
+            }}
+          >
             {APPLICATION_STATUSES.map((status) => (
               <option key={status} value={status}>
                 {STATUS_LABELS[status]}
@@ -1356,7 +1370,13 @@ function ManualResumeHistoryForm({
         </label>
         <label className="field">
           Applied at
-          <input className="input" type="datetime-local" value={state.appliedAt} onChange={(change) => updateField("appliedAt", change.target.value)} />
+          <input
+            className="input"
+            type="datetime-local"
+            value={state.appliedAt}
+            disabled={!isAppliedStatus(state.status)}
+            onChange={(change) => updateField("appliedAt", change.target.value)}
+          />
         </label>
         <label className="field">
           Resume file

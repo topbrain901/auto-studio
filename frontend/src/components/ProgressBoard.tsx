@@ -24,6 +24,7 @@ import {
 } from "@/lib/progress";
 
 const STATUS_LABEL: Record<string, string> = {
+  TAILORED: "Tailored",
   APPLIED: "Applied",
   SCREENING: "Screening",
   HR_CALL: "HR call",
@@ -139,14 +140,14 @@ export function ProgressBoard({
     }
   }
 
-  if (loading) return <ProgressState title="Loading progress board…" detail="Fetching your explicitly tracked applications." />;
+  if (loading) return <ProgressState title="Loading progress board…" detail="Fetching your tailored and applied roles." />;
 
   return (
     <div className="progress-page">
       <div className="page-head">
         <div>
           <h1>Progress</h1>
-          <p className="sub">Move applications between steps as your search advances.</p>
+          <p className="sub">Move tracked roles from tailored through each application step.</p>
         </div>
         <button className="button secondary compact" type="button" onClick={() => void loadBoard()}>
           Refresh
@@ -338,7 +339,7 @@ function BoardColumn({
         ))}
         {!pagedItems.length && !loadingPage ? (
           <div className="board-column-empty">
-            {query ? "No matching applications" : "Drop an application here"}
+            {query ? "No matching tracked roles" : "Drop a tracked role here"}
           </div>
         ) : null}
         {remainingCount ? (

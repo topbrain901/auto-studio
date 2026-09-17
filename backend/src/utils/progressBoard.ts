@@ -1,8 +1,14 @@
-import { type ApplicationStatus, APPLICATION_STATUSES } from "@rorex/shared";
+import {
+  APPLICATION_STATUSES,
+  APPLICATION_STATUS_RANK,
+  isAppliedStatus,
+  type ApplicationStatus,
+} from "@rorex/shared";
 import type { InterviewRoundType, Prisma, PrismaClient, ProgressStage } from "@prisma/client";
 import { prisma } from "../db.js";
 
 export const BUILT_IN_STAGE_NAMES: Record<ApplicationStatus, string> = {
+  TAILORED: "Tailored",
   APPLIED: "Applied",
   SCREENING: "Screening",
   HR_CALL: "HR Call",
@@ -14,7 +20,6 @@ export const BUILT_IN_STAGE_NAMES: Record<ApplicationStatus, string> = {
   WITHDRAWN: "Withdrawn",
 };
 
-const STATUS_ORDER: ApplicationStatus[] = [...APPLICATION_STATUSES];
 const ROUND_TYPE_STATUS: Partial<Record<InterviewRoundType, ApplicationStatus>> = {
   SCREENING: "SCREENING",
   HR: "HR_CALL",
@@ -206,7 +211,9 @@ export async function moveBoardItemToStage(
       data: {
         status: stage.status,
         statusUpdatedAt: new Date(),
-        ...(stage.status === "APPLIED" && !application.appliedAt ? { appliedAt: new Date() } : {}),
+        appliedAt: isAppliedStatus(stage.status)
+          ? application.appliedAt ?? new Date()
+          : null,
       },
     });
   }
@@ -223,12 +230,13 @@ export async function reconcileApplicationEventProgress(
       applicationEvents: { some: {} },
       OR: [
         { progressBoardItem: null },
-        { status: "APPLIED" },
+        { status: { in: ["TAILORED", "APPLIED"] } },
       ],
     },
     select: {
       id: true,
       status: true,
+      appliedAt: true,
       progressBoardItem: { select: { stageId: true } },
       applicationEvents: { select: { roundType: true } },
     },
@@ -255,7 +263,7 @@ export async function reconcileApplicationEventProgress(
     const eventStatus = application.applicationEvents.reduce<ApplicationStatus>(
       (highest, event) => {
         const status = statusForRoundType(event.roundType);
-        return status && STATUS_ORDER.indexOf(status) > STATUS_ORDER.indexOf(highest)
+        return status && APPLICATION_STATUS_RANK[status] > APPLICATION_STATUS_RANK[highest]
           ? status
           : highest;
       },
@@ -267,7 +275,13 @@ export async function reconcileApplicationEventProgress(
     if (eventStatus !== application.status) {
       writes.push(prisma.tailoredResumeEvent.update({
         where: { id: application.id },
-        data: { status: eventStatus, statusUpdatedAt: new Date() },
+        data: {
+          status: eventStatus,
+          statusUpdatedAt: new Date(),
+          appliedAt: isAppliedStatus(eventStatus)
+            ? application.appliedAt ?? new Date()
+            : null,
+        },
       }));
     }
     if (!application.progressBoardItem || application.progressBoardItem.stageId !== stageId) {

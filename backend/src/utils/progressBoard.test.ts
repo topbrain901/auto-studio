@@ -29,6 +29,7 @@ function stage(
 describe("progress board stage helpers", () => {
   it("defines a protected label for every application status", () => {
     expect(Object.keys(BUILT_IN_STAGE_NAMES)).toEqual([
+      "TAILORED",
       "APPLIED",
       "SCREENING",
       "HR_CALL",
@@ -42,6 +43,7 @@ describe("progress board stage helpers", () => {
   });
 
   it("hides the Applied stage while keeping pipeline and custom stages", () => {
+    expect(isVisibleProgressStage({ status: "TAILORED" })).toBe(true);
     expect(isVisibleProgressStage({ status: "APPLIED" })).toBe(false);
     expect(isVisibleProgressStage({ status: "HR_CALL" })).toBe(true);
     expect(isVisibleProgressStage({ status: null })).toBe(true);
@@ -53,9 +55,11 @@ describe("progress board stage helpers", () => {
       stage("custom", 1, null, false),
       stage("applied", 2, "APPLIED"),
       stage("offer", 3, "OFFER"),
+      stage("tailored", 4, "TAILORED"),
     ]);
 
     expect(ordered.map((value) => value.id)).toEqual([
+      "tailored",
       "applied",
       "screening",
       "custom",

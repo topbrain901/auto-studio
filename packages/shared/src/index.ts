@@ -28,6 +28,7 @@ export const sourceEventSchema = z.enum([
   "tailored_resume_downloaded",
   "tailored_resume_redownloaded",
   "tailored_resume_confirmed",
+  "jerry_tailored_resume",
   "manual_entry",
 ]);
 export type SourceEvent = z.infer<typeof sourceEventSchema>;
@@ -90,6 +91,7 @@ export const resumeDownloadEventSchema = z.object({
 export type ResumeDownloadEventInput = z.infer<typeof resumeDownloadEventSchema>;
 
 export const applicationStatusSchema = z.enum([
+  "TAILORED",
   "APPLIED",
   "SCREENING",
   "HR_CALL",
@@ -102,6 +104,17 @@ export const applicationStatusSchema = z.enum([
 ]);
 export type ApplicationStatus = z.infer<typeof applicationStatusSchema>;
 export const APPLICATION_STATUSES = applicationStatusSchema.options;
+export const APPLICATION_STATUS_RANK = Object.freeze(
+  Object.fromEntries(
+    APPLICATION_STATUSES.map((status, rank) => [status, rank]),
+  ) as Record<ApplicationStatus, number>,
+);
+
+export function isAppliedStatus(status: ApplicationStatus): boolean {
+  return APPLICATION_STATUS_RANK[status] >= APPLICATION_STATUS_RANK.APPLIED;
+}
+
+export const APPLIED_APPLICATION_STATUSES = APPLICATION_STATUSES.filter(isAppliedStatus);
 
 export const progressStageSchema = z.object({
   id: z.string(),

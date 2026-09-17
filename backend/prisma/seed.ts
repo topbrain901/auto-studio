@@ -4,6 +4,7 @@ import { hashPassword } from "../src/auth/password.js";
 
 const prisma = new PrismaClient();
 const BUILT_IN_STAGE_NAMES: Record<ApplicationStatus, string> = {
+  TAILORED: "Tailored",
   APPLIED: "Applied",
   SCREENING: "Screening",
   HR_CALL: "HR Call",

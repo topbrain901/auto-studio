@@ -155,12 +155,30 @@ export async function apiFetch<T>(path: string, options: RequestInit = {}): Prom
   return response.json() as Promise<T>;
 }
 
-function filenameFromContentDisposition(value: string | null) {
+function safelyDecodeFilename(value: string) {
+  let decoded = value;
+  for (let pass = 0; pass < 4; pass += 1) {
+    try {
+      const next = decodeURIComponent(decoded);
+      if (next === decoded) break;
+      decoded = next;
+    } catch {
+      break;
+    }
+  }
+  return decoded;
+}
+
+export function filenameFromContentDisposition(value: string | null) {
   if (!value) return "";
-  const encoded = value.match(/filename\*=UTF-8''([^;]+)/i);
-  if (encoded?.[1]) return decodeURIComponent(encoded[1]);
+  const encoded = value.match(/filename\*\s*=\s*(?:UTF-8'')?([^;]+)/i);
+  if (encoded?.[1]) {
+    return safelyDecodeFilename(encoded[1].trim().replace(/^"|"$/g, ""));
+  }
   const quoted = value.match(/filename="([^"]+)"/i);
-  return quoted?.[1] || "";
+  if (quoted?.[1]) return safelyDecodeFilename(quoted[1]);
+  const plain = value.match(/filename\s*=\s*([^;]+)/i);
+  return plain?.[1] ? safelyDecodeFilename(plain[1].trim()) : "";
 }
 
 export function screenshotUrl(id: string, kind: "jd" | "resume") {
