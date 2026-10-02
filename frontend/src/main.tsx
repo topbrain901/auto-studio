@@ -1,6 +1,7 @@
 import React, { lazy, Suspense } from "react";
 import ReactDOM from "react-dom/client";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { API_URL } from "@/lib/api";
 import "./styles.css";
 
 const DashboardClient = lazy(() =>
@@ -15,6 +16,22 @@ const LoginPage = lazy(() =>
 const RegisterPage = lazy(() =>
   import("@/pages/RegisterPage").then(({ RegisterPage }) => ({ default: RegisterPage })),
 );
+
+const KEEP_ALIVE_INTERVAL_MS = 5 * 60 * 1000;
+
+function pingBackend() {
+  void fetch(`${API_URL}/health`, {
+    cache: "no-store",
+    credentials: "omit",
+  }).catch(() => undefined);
+}
+
+pingBackend();
+const keepAliveInterval = window.setInterval(pingBackend, KEEP_ALIVE_INTERVAL_MS);
+
+if (import.meta.hot) {
+  import.meta.hot.dispose(() => window.clearInterval(keepAliveInterval));
+}
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>

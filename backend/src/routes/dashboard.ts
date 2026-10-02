@@ -3,24 +3,32 @@ import { APPLICATION_STATUSES, type ApplicationStatus } from "@rorex/shared";
 import { prisma } from "../db.js";
 import { requireAuth } from "../auth/middleware.js";
 import { resumeEventDtoSelect, toResumeEventDto } from "../utils/resumeEvent.js";
+import {
+  addDaysToDateKey,
+  dateKeyInTimeZone,
+  startOfMonthDateKey,
+  startOfWeekDateKey,
+  zonedStartOfDay,
+} from "../utils/timeZone.js";
 
 export const dashboardRouter = Router();
+const DASHBOARD_TIME_ZONE = "America/New_York";
 
 dashboardRouter.get("/stats", requireAuth, async (req, res, next) => {
   try {
     const userId = req.user!.id;
     const now = new Date();
-    const startOfDay = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
-    const startOfWeek = new Date(startOfDay);
-    startOfWeek.setUTCDate(startOfWeek.getUTCDate() - startOfWeek.getUTCDay());
-    const startOfMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+    const todayKey = dateKeyInTimeZone(now, DASHBOARD_TIME_ZONE);
+    const startOfWeekKey = startOfWeekDateKey(todayKey);
+    const startOfDay = zonedStartOfDay(todayKey, DASHBOARD_TIME_ZONE);
+    const startOfWeek = zonedStartOfDay(startOfWeekKey, DASHBOARD_TIME_ZONE);
+    const startOfMonth = zonedStartOfDay(startOfMonthDateKey(todayKey), DASHBOARD_TIME_ZONE);
     // Inclusive 14-day window (13 days back through today) for the daily chart.
     const DAILY_WINDOW_DAYS = 14;
-    const startOfDailyWindow = new Date(startOfDay);
-    startOfDailyWindow.setUTCDate(startOfDailyWindow.getUTCDate() - (DAILY_WINDOW_DAYS - 1));
+    const startOfDailyWindowKey = addDaysToDateKey(todayKey, -(DAILY_WINDOW_DAYS - 1));
     const WEEKLY_WINDOW_WEEKS = 5;
-    const startOfWeeklyWindow = new Date(startOfWeek);
-    startOfWeeklyWindow.setUTCDate(startOfWeeklyWindow.getUTCDate() - (WEEKLY_WINDOW_WEEKS - 1) * 7);
+    const startOfWeeklyWindowKey = addDaysToDateKey(startOfWeekKey, -(WEEKLY_WINDOW_WEEKS - 1) * 7);
+    const startOfWeeklyWindow = zonedStartOfDay(startOfWeeklyWindowKey, DASHBOARD_TIME_ZONE);
 
     const [
       totalEvents,
@@ -82,30 +90,20 @@ dashboardRouter.get("/stats", requireAuth, async (req, res, next) => {
     const dailyCountByKey = new Map<string, number>();
     const weeklyCountByKey = new Map<string, number>();
     for (const event of activityEvents) {
-      const dayKey = event.createdAt.toISOString().slice(0, 10);
+      const dayKey = dateKeyInTimeZone(event.createdAt, DASHBOARD_TIME_ZONE);
       dailyCountByKey.set(dayKey, (dailyCountByKey.get(dayKey) ?? 0) + 1);
 
-      const week = new Date(Date.UTC(
-        event.createdAt.getUTCFullYear(),
-        event.createdAt.getUTCMonth(),
-        event.createdAt.getUTCDate(),
-      ));
-      week.setUTCDate(week.getUTCDate() - week.getUTCDay());
-      const weekKey = week.toISOString().slice(0, 10);
+      const weekKey = startOfWeekDateKey(dayKey);
       weeklyCountByKey.set(weekKey, (weeklyCountByKey.get(weekKey) ?? 0) + 1);
     }
 
     // Zero-fill both ranges so the chart remains stable during quiet periods.
     const dailyActivity = Array.from({ length: DAILY_WINDOW_DAYS }, (_, i) => {
-      const day = new Date(startOfDailyWindow);
-      day.setUTCDate(day.getUTCDate() + i);
-      const key = day.toISOString().slice(0, 10);
+      const key = addDaysToDateKey(startOfDailyWindowKey, i);
       return { day: key, count: dailyCountByKey.get(key) ?? 0 };
     });
     const weeklyActivity = Array.from({ length: WEEKLY_WINDOW_WEEKS }, (_, i) => {
-      const week = new Date(startOfWeeklyWindow);
-      week.setUTCDate(week.getUTCDate() + i * 7);
-      const key = week.toISOString().slice(0, 10);
+      const key = addDaysToDateKey(startOfWeeklyWindowKey, i * 7);
       return { week: key, count: weeklyCountByKey.get(key) ?? 0 };
     });
     const avgPerDay = Math.round((dailyActivity.reduce((sum, row) => sum + row.count, 0) / DAILY_WINDOW_DAYS) * 10) / 10;
