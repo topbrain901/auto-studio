@@ -626,6 +626,40 @@ export function DashboardClient() {
 
 /* ---------------- Overview ---------------- */
 
+function parseActivityDate(dateKey: string) {
+  const [year, month, day] = dateKey.split("-");
+  return new Date(Date.UTC(Number(year), Number(month) - 1, Number(day)));
+}
+
+function formatActivityDate(dateKey: string, includeYear = false) {
+  return new Intl.DateTimeFormat(undefined, {
+    month: "short",
+    day: "numeric",
+    year: includeYear ? "numeric" : undefined,
+    timeZone: "UTC",
+  }).format(parseActivityDate(dateKey));
+}
+
+function formatActivityWeek(dateKey: string) {
+  const start = parseActivityDate(dateKey);
+  const end = new Date(start);
+  end.setUTCDate(end.getUTCDate() + 6);
+  const startLabel = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", timeZone: "UTC" }).format(start);
+  const endLabel = new Intl.DateTimeFormat(undefined, {
+    month: start.getUTCMonth() === end.getUTCMonth() ? undefined : "short",
+    day: "numeric",
+    timeZone: "UTC",
+  }).format(end);
+  return `${startLabel}–${endLabel}`;
+}
+
+function activityAxisMax(value: number) {
+  if (value <= 4) return 4;
+  const rawStep = value / 4;
+  const magnitude = 10 ** Math.floor(Math.log10(rawStep));
+  return Math.ceil(rawStep / magnitude) * magnitude * 4;
+}
+
 function Overview({
   stats,
   userName,
@@ -643,9 +677,23 @@ function Overview({
   const phoneRate = stats.totalEvents ? Math.round((stats.withRecruiterPhone / stats.totalEvents) * 100) : 0;
   const activeInterviews = stats.statusCounts.SCREENING + stats.statusCounts.HR_CALL + stats.statusCounts.TECHNICAL + stats.statusCounts.FINAL;
   const activityRows = activityView === "daily"
-    ? stats.dailyActivity.map((row) => ({ key: row.day, label: row.day.slice(5), count: row.count }))
-    : stats.weeklyActivity.map((row) => ({ key: row.week, label: row.week.slice(5), count: row.count }));
+    ? stats.dailyActivity.map((row) => ({
+      key: row.day,
+      label: formatActivityDate(row.day),
+      fullLabel: formatActivityDate(row.day, true),
+      count: row.count,
+    }))
+    : stats.weeklyActivity.map((row) => ({
+      key: row.week,
+      label: formatActivityWeek(row.week),
+      fullLabel: `Week of ${formatActivityDate(row.week, true)}`,
+      count: row.count,
+    }));
   const maxActivity = Math.max(1, ...activityRows.map((row) => row.count));
+  const axisMax = activityAxisMax(maxActivity);
+  const axisTicks = Array.from({ length: 5 }, (_, index) => axisMax - (axisMax / 4) * index);
+  const activityTotal = activityRows.reduce((sum, row) => sum + row.count, 0);
+  const activityAverage = activityRows.length ? activityTotal / activityRows.length : 0;
   const maxCompany = Math.max(1, ...stats.topCompanies.map((row) => row.count));
   const maxTitle = Math.max(1, ...stats.topTitles.map((row) => row.count));
   const strongestDay = stats.dailyActivity.reduce<(typeof stats.dailyActivity)[number] | null>(
@@ -693,20 +741,45 @@ function Overview({
                 <span className="card-subtitle">See how consistently you’re building your pipeline.</span>
               </div>
               <div className="segmented-control" aria-label="Activity range">
-                <button className={activityView === "daily" ? "active" : ""} type="button" onClick={() => setActivityView("daily")}>14 days</button>
-                <button className={activityView === "weekly" ? "active" : ""} type="button" onClick={() => setActivityView("weekly")}>5 weeks</button>
+                <button className={activityView === "daily" ? "active" : ""} type="button" onClick={() => setActivityView("daily")}>30 days</button>
+                <button className={activityView === "weekly" ? "active" : ""} type="button" onClick={() => setActivityView("weekly")}>12 weeks</button>
               </div>
             </div>
             {activityRows.some((row) => row.count > 0) ? (
-              <div className="bars">
-                {activityRows.map((row) => (
-                  <div className="bar-col" key={row.key} title={`${row.label}: ${row.count} roles tracked`}>
-                    <span className="bar-value">{row.count}</span>
-                    <span className="bar" style={{ height: `${Math.max(5, (row.count / maxActivity) * 100)}%` }} />
-                    <span className="bar-label">{row.label}</span>
+              <>
+                <div className="activity-summary" aria-label="Activity summary">
+                  <span><strong>{activityTotal.toLocaleString()}</strong> total</span>
+                  <span><strong>{activityAverage.toFixed(1)}</strong> per {activityView === "daily" ? "day" : "week"}</span>
+                  <span><strong>{maxActivity.toLocaleString()}</strong> peak</span>
+                </div>
+                <div className="activity-chart">
+                  <div className="activity-y-axis" aria-hidden="true">
+                    {axisTicks.map((tick) => <span key={tick}>{tick.toLocaleString()}</span>)}
                   </div>
-                ))}
-              </div>
+                  <div className="bars-scroll">
+                    <div className={`bars ${activityView === "daily" ? "daily-bars" : ""}`} role="img" aria-label={`${activityTotal} roles tracked over the last ${activityRows.length} ${activityView === "daily" ? "days" : "weeks"}`}>
+                      {activityRows.map((row, index) => (
+                        <div
+                          className={`bar-col${row.count === maxActivity ? " is-peak" : ""}`}
+                          key={row.key}
+                          title={`${row.fullLabel}: ${row.count} roles tracked`}
+                        >
+                          <span className="bar-plot">
+                            {row.count > 0 ? <span className="bar-value">{row.count}</span> : null}
+                            <span
+                              className={`bar${row.count === 0 ? " is-zero" : ""}`}
+                              style={{ height: `${(row.count / axisMax) * 100}%` }}
+                            />
+                          </span>
+                          <span className="bar-label">
+                            {activityView === "weekly" || index % 5 === 0 || index === activityRows.length - 1 ? row.label : ""}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </>
             ) : (
               <p className="empty">No roles tracked in this period yet.</p>
             )}

@@ -23,10 +23,12 @@ dashboardRouter.get("/stats", requireAuth, async (req, res, next) => {
     const startOfDay = zonedStartOfDay(todayKey, DASHBOARD_TIME_ZONE);
     const startOfWeek = zonedStartOfDay(startOfWeekKey, DASHBOARD_TIME_ZONE);
     const startOfMonth = zonedStartOfDay(startOfMonthDateKey(todayKey), DASHBOARD_TIME_ZONE);
-    // Inclusive 14-day window (13 days back through today) for the daily chart.
-    const DAILY_WINDOW_DAYS = 14;
+    // Inclusive 30-day window (29 days back through today) for the daily chart.
+    const DAILY_WINDOW_DAYS = 30;
     const startOfDailyWindowKey = addDaysToDateKey(todayKey, -(DAILY_WINDOW_DAYS - 1));
-    const WEEKLY_WINDOW_WEEKS = 5;
+    // A rolling quarter gives enough history to reveal trends without making
+    // each weekly bar too narrow to read on the dashboard.
+    const WEEKLY_WINDOW_WEEKS = 12;
     const startOfWeeklyWindowKey = addDaysToDateKey(startOfWeekKey, -(WEEKLY_WINDOW_WEEKS - 1) * 7);
     const startOfWeeklyWindow = zonedStartOfDay(startOfWeeklyWindowKey, DASHBOARD_TIME_ZONE);
 
