@@ -47,7 +47,7 @@ describe("buildWhereWithSearchIds", () => {
     const where = buildWhereWithSearchIds(
       "user-1",
       { dateFrom: "2026-08-01", dateTo: "2026-08-15" },
-      { q: null, company: null, title: null, keyword: null },
+      { q: null, company: null, title: null, jobUrl: null, keyword: null },
     );
 
     expect(where.AND).toContainEqual({
@@ -56,5 +56,15 @@ describe("buildWhereWithSearchIds", () => {
         lt: new Date("2026-08-16"),
       },
     });
+  });
+
+  it("applies job URL search results", () => {
+    const where = buildWhereWithSearchIds(
+      "user-1",
+      { jobUrl: "linkedin engineer" },
+      { q: null, company: null, title: null, jobUrl: ["event-1"], keyword: null },
+    );
+
+    expect(where.AND).toContainEqual({ id: { in: ["event-1"] } });
   });
 });

@@ -1504,6 +1504,18 @@ label.field {
   font-weight: 600;
 }
 
+.job-url-link {
+  display: block;
+  overflow: hidden;
+  color: var(--brand-strong);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.job-url-link:hover {
+  text-decoration: underline;
+}
+
 .cell-sub {
   display: block;
   color: var(--faint);

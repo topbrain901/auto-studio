@@ -64,6 +64,7 @@ export type ResumeEventSearchIds = {
   q: string[] | null;
   company: string[] | null;
   title: string[] | null;
+  jobUrl: string[] | null;
   keyword: string[] | null;
 };
 
@@ -79,6 +80,7 @@ export function buildWhereWithSearchIds(
     q?: string;
     company?: string;
     title?: string;
+    jobUrl?: string;
     keyword?: string;
     status?: string;
     hasPhone?: boolean;
@@ -102,6 +104,10 @@ export function buildWhereWithSearchIds(
 
   if (splitSearchTerms(query.title).length) {
     and.push({ id: { in: searchIds.title ?? [] } });
+  }
+
+  if (splitSearchTerms(query.jobUrl).length) {
+    and.push({ id: { in: searchIds.jobUrl ?? [] } });
   }
 
   if (splitSearchTerms(query.keyword).length) {

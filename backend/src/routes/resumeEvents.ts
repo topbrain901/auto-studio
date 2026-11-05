@@ -96,9 +96,10 @@ async function resolveResumeEventSearchIds(
   const qTerms = splitSearchTerms(query.q);
   const companyTerms = splitSearchTerms(query.company);
   const titleTerms = splitSearchTerms(query.title);
+  const jobUrlTerms = splitSearchTerms(query.jobUrl);
   const keywordTerms = splitSearchTerms(query.keyword);
 
-  const [q, company, title, keyword] = await Promise.all([
+  const [q, company, title, jobUrl, keyword] = await Promise.all([
     qTerms.length
       ? findSearchIds(
           userId,
@@ -111,6 +112,9 @@ async function resolveResumeEventSearchIds(
     titleTerms.length
       ? findSearchIds(userId, titleTerms.map((term) => textTermWhere(term, ["jobTitle", "extractedJobTitle"])))
       : null,
+    jobUrlTerms.length
+      ? findSearchIds(userId, jobUrlTerms.map((term) => textTermWhere(term, ["jobUrl"])))
+      : null,
     keywordTerms.length
       ? findSearchIds(
           userId,
@@ -119,7 +123,7 @@ async function resolveResumeEventSearchIds(
       : null,
   ]);
 
-  return { q, company, title, keyword };
+  return { q, company, title, jobUrl, keyword };
 }
 
 function orderBy(sort: string): Prisma.TailoredResumeEventOrderByWithRelationInput {
@@ -550,6 +554,24 @@ resumeEventsRouter.get("/resume-events", requireAuth, async (req, res, next) => 
       total,
       totalPages: Math.ceil(total / query.pageSize),
     });
+  } catch (error) {
+    next(error);
+  }
+});
+
+resumeEventsRouter.get("/resume-events/urls", requireAuth, async (req, res, next) => {
+  try {
+    const query = resumeEventQuerySchema.parse(req.query);
+    const searchIds = await resolveResumeEventSearchIds(req.user!.id, query);
+    const where = buildWhereWithSearchIds(req.user!.id, query, searchIds);
+    const events = await prisma.tailoredResumeEvent.findMany({
+      where: { AND: [where, { jobUrl: { not: "" } }] },
+      orderBy: orderBy(query.sort),
+      select: { jobUrl: true },
+    });
+    const urls = Array.from(new Set(events.map((event) => event.jobUrl.trim()).filter(Boolean)));
+
+    res.json({ urls, total: urls.length });
   } catch (error) {
     next(error);
   }

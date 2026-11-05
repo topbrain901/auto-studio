@@ -396,6 +396,7 @@ export const resumeEventQuerySchema = z.object({
   q: z.string().optional(),
   company: z.string().optional(),
   title: z.string().optional(),
+  jobUrl: z.string().optional(),
   keyword: z.string().optional(),
   status: applicationStatusSchema.optional(),
   hasPhone: z.preprocess(

@@ -246,6 +246,8 @@ export const api = {
     apiFetch<{ events: ResumeEventDto[]; total: number; totalPages: number; page: number; pageSize: number }>(
       `/resume-events?${queryString(filters)}`,
     ),
+  eventUrls: (filters: Partial<ResumeEventQuery>) =>
+    apiFetch<{ urls: string[]; total: number }>(`/resume-events/urls?${queryString(filters)}`),
   event: (id: string) => apiFetch<{ event: ResumeEventDto }>(`/resume-events/${id}`),
   createManualEvent: (body: ManualResumeEventInput) =>
     apiFetch<{ event: ResumeEventDto }>("/resume-events", { method: "POST", body: JSON.stringify(body) }),

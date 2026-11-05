@@ -91,6 +91,7 @@ const initialFilters: Partial<ResumeEventQuery> = {
   q: "",
   company: "",
   title: "",
+  jobUrl: "",
   keyword: "",
   status: undefined,
   hasPhone: undefined,
@@ -172,6 +173,7 @@ export function DashboardClient() {
   const [error, setError] = useState("");
   const [downloadError, setDownloadError] = useState("");
   const [downloadingEventId, setDownloadingEventId] = useState<string | null>(null);
+  const [exportingUrls, setExportingUrls] = useState(false);
   const [loading, setLoading] = useState(true);
   const [manualEditor, setManualEditor] = useState<ManualEditorState | null>(null);
   const [eventEditor, setEventEditor] = useState<{
@@ -423,6 +425,32 @@ export function DashboardClient() {
     }
   }
 
+  async function exportSearchedJobUrls() {
+    setError("");
+    setExportingUrls(true);
+    try {
+      const { urls } = await api.eventUrls(filters);
+      if (!urls.length) {
+        setError("No job URLs match the current filters.");
+        return;
+      }
+      const blob = new Blob([`${urls.join("\n")}\n`], { type: "text/plain;charset=utf-8" });
+      const url = window.URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `rorex-job-urls-${new Date().toISOString().slice(0, 10)}.txt`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.URL.revokeObjectURL(url);
+    } catch (err) {
+      if (handleAuthError(err)) return;
+      setError(err instanceof Error ? err.message : "Failed to extract job URLs.");
+    } finally {
+      setExportingUrls(false);
+    }
+  }
+
   async function signOut() {
     await logout().catch(() => clearAccessToken());
     navigate("/login");
@@ -517,6 +545,8 @@ export function DashboardClient() {
                 loadingDetailId={loadingDetailId}
                 downloadResumeFile={downloadResumeFile}
                 downloadingEventId={downloadingEventId}
+                exportSearchedJobUrls={exportSearchedJobUrls}
+                exportingUrls={exportingUrls}
                 updateApplication={updateApplication}
                 manualEditor={manualEditor}
                 openManualCreate={() => setManualEditor({ mode: "create" })}
@@ -1028,6 +1058,8 @@ function History({
   loadingDetailId,
   downloadResumeFile,
   downloadingEventId,
+  exportSearchedJobUrls,
+  exportingUrls,
   updateApplication,
   manualEditor,
   openManualCreate,
@@ -1055,6 +1087,8 @@ function History({
   loadingDetailId: string | null;
   downloadResumeFile: (event: ResumeEventDto) => Promise<void>;
   downloadingEventId: string | null;
+  exportSearchedJobUrls: () => Promise<void>;
+  exportingUrls: boolean;
   updateApplication: (id: string, patch: UpdateApplicationInput) => Promise<void>;
   manualEditor: ManualEditorState | null;
   openManualCreate: () => void;
@@ -1143,6 +1177,10 @@ function History({
               Title
               <input className="input" placeholder="Title words..." value={filters.title || ""} onChange={(event) => setFilters({ ...filters, title: event.target.value })} />
             </label>
+            <label className="field">
+              Job URL
+              <input className="input" type="search" placeholder="URL words..." value={filters.jobUrl || ""} onChange={(event) => setFilters({ ...filters, jobUrl: event.target.value })} />
+            </label>
             <label className="field narrow">
               Phone
               <select className="select" value={String(filters.hasPhone ?? "")} onChange={(event) => setFilters({ ...filters, hasPhone: event.target.value === "" ? undefined : event.target.value === "true" })}>
@@ -1171,6 +1209,9 @@ function History({
             <button className="button" type="submit">
               Search
             </button>
+            <button className="button secondary" type="button" disabled={exportingUrls} onClick={() => void exportSearchedJobUrls()}>
+              {exportingUrls ? "Extracting…" : "Extract URLs"}
+            </button>
           </form>
 
           <div className="table-wrap">
@@ -1182,7 +1223,7 @@ function History({
                   <th>Title</th>
                   <th>Status</th>
                   <th>Phone</th>
-                  <th>File</th>
+                  <th>Job URL</th>
                   <th>Date</th>
                   <th></th>
                 </tr>
@@ -1202,8 +1243,14 @@ function History({
                       />
                     </td>
                     <td>{event.recruiterPhone ? <span className="badge green">{event.recruiterPhone}</span> : <span className="badge gray">—</span>}</td>
-                    <td title={event.resumeFilename}>
-                      <span className="mono">{event.resumeFilename}</span>
+                    <td title={event.jobUrl || "No job URL"}>
+                      {event.jobUrl ? (
+                        <a className="job-url-link mono" href={event.jobUrl} target="_blank" rel="noreferrer" onClick={(click) => click.stopPropagation()}>
+                          {event.jobUrl}
+                        </a>
+                      ) : (
+                        <span className="badge gray">—</span>
+                      )}
                     </td>
                     <td className="faint">{new Date(event.createdAt).toLocaleDateString()}</td>
                     <td className="action-cell" onClick={(click) => click.stopPropagation()}>
