@@ -23,7 +23,15 @@ function defaultSelection(): CalendarSelection {
   };
 }
 
-export function ApplicationCalendar({ onBoardChanged }: { onBoardChanged?: () => void }) {
+export function ApplicationCalendar({
+  onBoardChanged,
+  profileIds,
+  readOnly,
+}: {
+  onBoardChanged?: () => void;
+  profileIds: string;
+  readOnly: boolean;
+}) {
   const [events, setEvents] = useState<CalendarEventDto[]>([]);
   const [range, setRange] = useState<{ start: string; end: string } | null>(null);
   const [selectedEvent, setSelectedEvent] = useState<CalendarEventDto | null>(null);
@@ -37,14 +45,14 @@ export function ApplicationCalendar({ onBoardChanged }: { onBoardChanged?: () =>
     setLoading(true);
     setError("");
     try {
-      const result = await api.calendarEvents(range.start, range.end);
+      const result = await api.calendarEvents(range.start, range.end, profileIds);
       setEvents(result.events);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Could not load the calendar.");
     } finally {
       setLoading(false);
     }
-  }, [range]);
+  }, [profileIds, range]);
 
   useEffect(() => {
     void load();
@@ -56,6 +64,7 @@ export function ApplicationCalendar({ onBoardChanged }: { onBoardChanged?: () =>
   }
 
   function select(info: DateSelectArg) {
+    if (readOnly) return;
     setSelection({
       startAt: info.startStr,
       endAt: info.endStr || null,
@@ -64,6 +73,7 @@ export function ApplicationCalendar({ onBoardChanged }: { onBoardChanged?: () =>
   }
 
   function openEvent(info: EventClickArg) {
+    if (readOnly) return;
     const event = info.event.extendedProps.calendarEvent as CalendarEventDto | undefined;
     if (event) setSelectedEvent(event);
   }
@@ -75,7 +85,7 @@ export function ApplicationCalendar({ onBoardChanged }: { onBoardChanged?: () =>
 
   const calendarEvents: EventInput[] = events.map((event) => ({
     id: event.id,
-    title: `${event.title} · ${event.applicationLabel}`,
+    title: `${event.owner.displayName || event.owner.email} · ${event.title} · ${event.applicationLabel}`,
     start: event.startAt,
     end: event.endAt || undefined,
     allDay: event.isAllDay,
@@ -88,12 +98,18 @@ export function ApplicationCalendar({ onBoardChanged }: { onBoardChanged?: () =>
       <div className="page-head calendar-head">
         <div>
           <h1>Calendar</h1>
-          <p className="sub">Track interviews and application events you enter in Rorex.</p>
+          <p className="sub">
+            {readOnly
+              ? "Viewing events for the selected profiles. Select only your profile to make changes."
+              : "Track interviews and application events you enter in Rorex."}
+          </p>
         </div>
         <div className="calendar-head-actions">
-          <button className="button secondary" type="button" onClick={() => setSelection(defaultSelection())}>
-            + Add event
-          </button>
+          {!readOnly ? (
+            <button className="button secondary" type="button" onClick={() => setSelection(defaultSelection())}>
+              + Add event
+            </button>
+          ) : null}
         </div>
       </div>
 
@@ -115,7 +131,7 @@ export function ApplicationCalendar({ onBoardChanged }: { onBoardChanged?: () =>
           }}
           buttonText={{ month: "Month", week: "Week", day: "Day", today: "Today" }}
           events={calendarEvents}
-          selectable
+          selectable={!readOnly}
           selectMirror
           nowIndicator
           stickyHeaderDates

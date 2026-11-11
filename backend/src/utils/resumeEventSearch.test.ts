@@ -67,4 +67,14 @@ describe("buildWhereWithSearchIds", () => {
 
     expect(where.AND).toContainEqual({ id: { in: ["event-1"] } });
   });
+
+  it("applies an exact source event filter", () => {
+    const where = buildWhereWithSearchIds(
+      "user-1",
+      { sourceEvent: "cgg_autobid_submitted" },
+      { q: null, company: null, title: null, jobUrl: null, keyword: null },
+    );
+
+    expect(where.AND).toContainEqual({ sourceEvent: "cgg_autobid_submitted" });
+  });
 });

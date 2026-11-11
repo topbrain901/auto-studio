@@ -4,6 +4,12 @@ import { prisma } from "./db.js";
 
 async function startServer() {
   await prisma.$connect();
+  const databaseUrl = new URL(env.DATABASE_URL);
+  const databaseName = databaseUrl.pathname.replace(/^\//, "");
+  const databaseSchema = databaseUrl.searchParams.get("schema") ?? "public";
+  console.log(
+    `Database connected successfully: ${databaseUrl.hostname}:${databaseUrl.port || "5432"}/${databaseName} (schema: ${databaseSchema})`,
+  );
 
   const app = createApp();
   const server = app.listen(env.API_PORT, env.API_HOST, () => {

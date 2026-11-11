@@ -15,6 +15,7 @@ import { calendarRouter } from "./routes/calendar.js";
 import { dashboardRouter } from "./routes/dashboard.js";
 import { extensionTokensRouter } from "./routes/extensionTokens.js";
 import { progressBoardRouter } from "./routes/progressBoard.js";
+import { profilesRouter } from "./routes/profiles.js";
 import { resumeEventsRouter } from "./routes/resumeEvents.js";
 import { scrapedJobsRouter } from "./routes/scrapedJobs.js";
 import { savedFiltersRouter } from "./routes/savedFilters.js";
@@ -30,6 +31,9 @@ type AppOptions = {
 export function createApp(options: AppOptions = {}) {
   const app = express();
   const readinessCheck = options.readinessCheck ?? (() => prisma.$queryRaw`SELECT 1`);
+  const allowedOrigins = new Set(
+    env.CORS_ORIGINS.split(",").map((origin) => origin.trim()).filter(Boolean),
+  );
 
   app.use(helmet({
     contentSecurityPolicy: {
@@ -42,7 +46,13 @@ export function createApp(options: AppOptions = {}) {
   }));
   app.use(
     cors({
-      origin: true,
+      origin(origin, callback) {
+        if (!origin || allowedOrigins.has(origin)) {
+          callback(null, true);
+          return;
+        }
+        callback(null, false);
+      },
       credentials: true,
     }),
   );
@@ -64,6 +74,7 @@ export function createApp(options: AppOptions = {}) {
   });
 
   app.use("/auth", authRouter);
+  app.use("/profiles", profilesRouter);
   app.use("/", resumeEventsRouter);
   app.use("/", progressBoardRouter);
   app.use("/", calendarRouter);

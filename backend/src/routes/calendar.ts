@@ -10,15 +10,17 @@ import {
   applicationEventToCalendarEvent,
   createApplicationEvent,
 } from "../services/applicationEvents.js";
+import { resolveProfileScope } from "../utils/profileScope.js";
 
 export const calendarRouter = Router();
 
 calendarRouter.get("/calendar/events", requireAuth, async (req, res, next) => {
   try {
     const range = calendarRangeQuerySchema.parse(req.query);
+    const { ids: userIds } = await resolveProfileScope(range.profileIds);
     const events = await prisma.applicationEvent.findMany({
       where: {
-        userId: req.user!.id,
+        userId: { in: userIds },
         startAt: { lt: new Date(range.end) },
         OR: [
           { endAt: { gt: new Date(range.start) } },
@@ -34,6 +36,14 @@ calendarRouter.get("/calendar/events", requireAuth, async (req, res, next) => {
             extractedCompanyName: true,
             jobTitle: true,
             extractedJobTitle: true,
+            user: {
+              select: {
+                id: true,
+                email: true,
+                displayName: true,
+                role: true,
+              },
+            },
           },
         },
       },
@@ -42,10 +52,13 @@ calendarRouter.get("/calendar/events", requireAuth, async (req, res, next) => {
 
     res.json({
       events: events.map((event) =>
-        applicationEventToCalendarEvent(event, {
-          id: event.application.id,
-          companyName: event.application.companyName || event.application.extractedCompanyName,
-          jobTitle: event.application.jobTitle || event.application.extractedJobTitle,
+        ({
+          ...applicationEventToCalendarEvent(event, {
+            id: event.application.id,
+            companyName: event.application.companyName || event.application.extractedCompanyName,
+            jobTitle: event.application.jobTitle || event.application.extractedJobTitle,
+          }),
+          owner: event.application.user,
         }),
       ),
     });

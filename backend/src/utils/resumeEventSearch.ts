@@ -75,13 +75,14 @@ function nextUtcDay(value: string) {
 }
 
 export function buildWhereWithSearchIds(
-  userId: string,
+  userIds: string | string[],
   query: {
     q?: string;
     company?: string;
     title?: string;
     jobUrl?: string;
     keyword?: string;
+    sourceEvent?: string;
     status?: string;
     hasPhone?: boolean;
     dateFrom?: string;
@@ -89,7 +90,9 @@ export function buildWhereWithSearchIds(
   },
   searchIds: ResumeEventSearchIds,
 ): PrismaTypes.TailoredResumeEventWhereInput {
-  const where: PrismaTypes.TailoredResumeEventWhereInput = { userId };
+  const where: PrismaTypes.TailoredResumeEventWhereInput = {
+    userId: Array.isArray(userIds) ? { in: userIds } : userIds,
+  };
   const and: PrismaTypes.TailoredResumeEventWhereInput[] = [];
 
   if (splitSearchTerms(query.q).length) {
@@ -97,6 +100,7 @@ export function buildWhereWithSearchIds(
   }
 
   if (query.status) and.push({ status: query.status as PrismaTypes.TailoredResumeEventWhereInput["status"] });
+  if (query.sourceEvent) and.push({ sourceEvent: query.sourceEvent });
 
   if (splitSearchTerms(query.company).length) {
     and.push({ id: { in: searchIds.company ?? [] } });

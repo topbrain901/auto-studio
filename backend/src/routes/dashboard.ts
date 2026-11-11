@@ -1,5 +1,9 @@
 import { Router } from "express";
-import { APPLICATION_STATUSES, type ApplicationStatus } from "@rorex/shared";
+import {
+  APPLICATION_STATUSES,
+  profileSelectionQuerySchema,
+  type ApplicationStatus,
+} from "@rorex/shared";
 import { prisma } from "../db.js";
 import { requireAuth } from "../auth/middleware.js";
 import { resumeEventDtoSelect, toResumeEventDto } from "../utils/resumeEvent.js";
@@ -10,13 +14,16 @@ import {
   startOfWeekDateKey,
   zonedStartOfDay,
 } from "../utils/timeZone.js";
+import { resolveProfileScope } from "../utils/profileScope.js";
 
 export const dashboardRouter = Router();
 const DASHBOARD_TIME_ZONE = "America/New_York";
 
 dashboardRouter.get("/stats", requireAuth, async (req, res, next) => {
   try {
-    const userId = req.user!.id;
+    const query = profileSelectionQuerySchema.parse(req.query);
+    const { ids: userIds } = await resolveProfileScope(query.profileIds);
+    const scope = { userId: { in: userIds } };
     const now = new Date();
     const todayKey = dateKeyInTimeZone(now, DASHBOARD_TIME_ZONE);
     const startOfWeekKey = startOfWeekDateKey(todayKey);
@@ -45,32 +52,32 @@ dashboardRouter.get("/stats", requireAuth, async (req, res, next) => {
       activityEvents,
     ] =
       await Promise.all([
-        prisma.tailoredResumeEvent.count({ where: { userId } }),
-        prisma.tailoredResumeEvent.count({ where: { userId, createdAt: { gte: startOfDay } } }),
-        prisma.tailoredResumeEvent.count({ where: { userId, createdAt: { gte: startOfWeek } } }),
-        prisma.tailoredResumeEvent.count({ where: { userId, createdAt: { gte: startOfMonth } } }),
-        prisma.tailoredResumeEvent.count({ where: { userId, recruiterPhone: { not: "" } } }),
+        prisma.tailoredResumeEvent.count({ where: scope }),
+        prisma.tailoredResumeEvent.count({ where: { ...scope, createdAt: { gte: startOfDay } } }),
+        prisma.tailoredResumeEvent.count({ where: { ...scope, createdAt: { gte: startOfWeek } } }),
+        prisma.tailoredResumeEvent.count({ where: { ...scope, createdAt: { gte: startOfMonth } } }),
+        prisma.tailoredResumeEvent.count({ where: { ...scope, recruiterPhone: { not: "" } } }),
         prisma.tailoredResumeEvent.groupBy({
           by: ["status"],
-          where: { userId },
+          where: scope,
           _count: { _all: true },
         }),
         prisma.tailoredResumeEvent.findMany({
-          where: { userId },
+          where: scope,
           orderBy: { createdAt: "desc" },
           take: 8,
           select: resumeEventDtoSelect,
         }),
         prisma.tailoredResumeEvent.groupBy({
           by: ["companyName"],
-          where: { userId, companyName: { not: "" } },
+          where: { ...scope, companyName: { not: "" } },
           _count: { companyName: true },
           orderBy: { _count: { companyName: "desc" } },
           take: 8,
         }),
         prisma.tailoredResumeEvent.groupBy({
           by: ["jobTitle"],
-          where: { userId, jobTitle: { not: "" } },
+          where: { ...scope, jobTitle: { not: "" } },
           _count: { jobTitle: true },
           orderBy: { _count: { jobTitle: "desc" } },
           take: 8,
@@ -78,7 +85,7 @@ dashboardRouter.get("/stats", requireAuth, async (req, res, next) => {
         // Use Prisma instead of unqualified raw SQL so activity reads from the
         // same configured PostgreSQL schema as the rest of the dashboard.
         prisma.tailoredResumeEvent.findMany({
-          where: { userId, createdAt: { gte: startOfWeeklyWindow } },
+          where: { ...scope, createdAt: { gte: startOfWeeklyWindow } },
           select: { createdAt: true },
         }),
       ]);

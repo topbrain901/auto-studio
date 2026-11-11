@@ -35,17 +35,18 @@ import {
   contentDispositionAttachment,
   DOCX_MIME,
 } from "../utils/resumeFilename.js";
+import { resolveProfileScope } from "../utils/profileScope.js";
 
 const MAX_RESUME_FILE_BYTES = 6 * 1024 * 1024;
 const MAX_SCREENSHOT_BYTES = 3 * 1024 * 1024;
 
 async function findSearchIds(
-  userId: string,
+  userIds: string[],
   terms: Prisma.TailoredResumeEventWhereInput[],
 ): Promise<string[]> {
   if (!terms.length) return [];
   const rows = await prisma.tailoredResumeEvent.findMany({
-    where: { userId, AND: terms },
+    where: { userId: { in: userIds }, AND: terms },
     select: { id: true },
   });
   return rows.map((row) => row.id);
@@ -90,7 +91,7 @@ function generalTermWhere(term: string): Prisma.TailoredResumeEventWhereInput {
 }
 
 async function resolveResumeEventSearchIds(
-  userId: string,
+  userIds: string[],
   query: ReturnType<typeof resumeEventQuerySchema.parse>,
 ): Promise<ResumeEventSearchIds> {
   const qTerms = splitSearchTerms(query.q);
@@ -102,22 +103,22 @@ async function resolveResumeEventSearchIds(
   const [q, company, title, jobUrl, keyword] = await Promise.all([
     qTerms.length
       ? findSearchIds(
-          userId,
+          userIds,
           qTerms.map(generalTermWhere),
         )
       : null,
     companyTerms.length
-      ? findSearchIds(userId, companyTerms.map((term) => textTermWhere(term, ["companyName", "extractedCompanyName"])))
+      ? findSearchIds(userIds, companyTerms.map((term) => textTermWhere(term, ["companyName", "extractedCompanyName"])))
       : null,
     titleTerms.length
-      ? findSearchIds(userId, titleTerms.map((term) => textTermWhere(term, ["jobTitle", "extractedJobTitle"])))
+      ? findSearchIds(userIds, titleTerms.map((term) => textTermWhere(term, ["jobTitle", "extractedJobTitle"])))
       : null,
     jobUrlTerms.length
-      ? findSearchIds(userId, jobUrlTerms.map((term) => textTermWhere(term, ["jobUrl"])))
+      ? findSearchIds(userIds, jobUrlTerms.map((term) => textTermWhere(term, ["jobUrl"])))
       : null,
     keywordTerms.length
       ? findSearchIds(
-          userId,
+          userIds,
           keywordTerms.map((term) => ({ keywords: { has: term } })),
         )
       : null,
@@ -430,7 +431,7 @@ resumeEventsRouter.get("/resume-events/:id/jd-screenshot", requireAuth, async (r
   try {
     const id = String(req.params.id || "");
     const event = await prisma.tailoredResumeEvent.findFirst({
-      where: { id, userId: req.user!.id },
+      where: { id },
       select: { screenshot: true, screenshotMime: true, companyName: true },
     });
     if (!event) {
@@ -447,7 +448,7 @@ resumeEventsRouter.get("/resume-events/:id/resume-screenshot", requireAuth, asyn
   try {
     const id = String(req.params.id || "");
     const event = await prisma.tailoredResumeEvent.findFirst({
-      where: { id, userId: req.user!.id },
+      where: { id },
       select: { resumeScreenshot: true, resumeScreenshotMime: true, companyName: true },
     });
     if (!event) {
@@ -464,9 +465,10 @@ resumeEventsRouter.get("/resume-events/:id/download", requireAuth, async (req, r
   try {
     const id = String(req.params.id || "");
     const event = await prisma.tailoredResumeEvent.findFirst({
-      where: { id, userId: req.user!.id },
+      where: { id },
       select: {
         id: true,
+        userId: true,
         companyName: true,
         jobTitle: true,
         extractedCompanyName: true,
@@ -490,7 +492,7 @@ resumeEventsRouter.get("/resume-events/:id/download", requireAuth, async (req, r
         mimeType: event.resumeMimeType,
         sourceFilenames: [event.resumeFilename],
       });
-      if (filename !== event.resumeFilename) {
+      if (filename !== event.resumeFilename && (event.userId ?? req.user!.id) === req.user!.id) {
         await prisma.tailoredResumeEvent.update({
           where: { id: event.id },
           data: { resumeFilename: filename },
@@ -511,7 +513,7 @@ resumeEventsRouter.get("/resume-events/:id/download", requireAuth, async (req, r
         mimeType: DOCX_MIME,
         sourceFilenames: [event.resumeFilename],
       });
-      if (filename !== event.resumeFilename) {
+      if (filename !== event.resumeFilename && (event.userId ?? req.user!.id) === req.user!.id) {
         await prisma.tailoredResumeEvent.update({
           where: { id: event.id },
           data: { resumeFilename: filename },
@@ -533,8 +535,9 @@ resumeEventsRouter.get("/resume-events/:id/download", requireAuth, async (req, r
 resumeEventsRouter.get("/resume-events", requireAuth, async (req, res, next) => {
   try {
     const query = resumeEventQuerySchema.parse(req.query);
-    const searchIds = await resolveResumeEventSearchIds(req.user!.id, query);
-    const where = buildWhereWithSearchIds(req.user!.id, query, searchIds);
+    const scope = await resolveProfileScope(query.profileIds);
+    const searchIds = await resolveResumeEventSearchIds(scope.ids, query);
+    const where = buildWhereWithSearchIds(scope.ids, query, searchIds);
     const skip = (query.page - 1) * query.pageSize;
     const [total, events] = await prisma.$transaction([
       prisma.tailoredResumeEvent.count({ where }),
@@ -562,8 +565,9 @@ resumeEventsRouter.get("/resume-events", requireAuth, async (req, res, next) => 
 resumeEventsRouter.get("/resume-events/urls", requireAuth, async (req, res, next) => {
   try {
     const query = resumeEventQuerySchema.parse(req.query);
-    const searchIds = await resolveResumeEventSearchIds(req.user!.id, query);
-    const where = buildWhereWithSearchIds(req.user!.id, query, searchIds);
+    const scope = await resolveProfileScope(query.profileIds);
+    const searchIds = await resolveResumeEventSearchIds(scope.ids, query);
+    const where = buildWhereWithSearchIds(scope.ids, query, searchIds);
     const events = await prisma.tailoredResumeEvent.findMany({
       where: { AND: [where, { jobUrl: { not: "" } }] },
       orderBy: orderBy(query.sort),
@@ -641,7 +645,7 @@ resumeEventsRouter.get("/resume-events/:id", requireAuth, async (req, res, next)
   try {
     const id = String(req.params.id || "");
     const event = await prisma.tailoredResumeEvent.findFirst({
-      where: { id, userId: req.user!.id },
+      where: { id },
       select: resumeEventDtoSelect,
     });
     if (!event) {

@@ -40,12 +40,14 @@ export function ProgressBoard({
   refreshToken,
   onOpenEvent,
   onBoardLoaded,
+  profileIds,
 }: {
   refreshToken: number;
   onOpenEvent: (eventId: string) => void;
   onBoardLoaded?: (board: ProgressBoardResponse) => void;
+  profileIds: string;
 }) {
-  const [board, setBoard] = useState<ProgressBoardResponse>({ stages: [], items: [], pagination: {} });
+  const [board, setBoard] = useState<ProgressBoardResponse>({ stages: [], items: [], pagination: {}, readOnly: true });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [activeItem, setActiveItem] = useState<ProgressBoardItem | null>(null);
@@ -65,7 +67,7 @@ export function ProgressBoard({
   const loadBoard = useCallback(async () => {
     setError("");
     try {
-      const result = await api.progressBoard();
+      const result = await api.progressBoard({ profileIds });
       setBoard(result);
       onBoardLoaded?.(result);
     } catch (caught) {
@@ -73,13 +75,14 @@ export function ProgressBoard({
     } finally {
       setLoading(false);
     }
-  }, [onBoardLoaded]);
+  }, [onBoardLoaded, profileIds]);
 
   useEffect(() => {
     void loadBoard();
   }, [loadBoard, refreshToken]);
 
   async function onDragEnd(event: DragEndEvent) {
+    if (board.readOnly) return;
     const item = activeItem;
     setActiveItem(null);
     if (!item || !event.over) return;
@@ -147,7 +150,11 @@ export function ProgressBoard({
       <div className="page-head">
         <div>
           <h1>Progress</h1>
-          <p className="sub">Move tracked roles from tailored through each application step.</p>
+          <p className="sub">
+            {board.readOnly
+              ? "Viewing selected profiles by application status. Select only your profile to make changes."
+              : "Move tracked roles from tailored through each application step."}
+          </p>
         </div>
         <button className="button secondary compact" type="button" onClick={() => void loadBoard()}>
           Refresh
@@ -165,7 +172,9 @@ export function ProgressBoard({
         <DndContext
           sensors={sensors}
           collisionDetection={closestCenter}
-          onDragStart={(event: DragStartEvent) => setActiveItem(board.items.find((item) => item.id === event.active.id) || null)}
+          onDragStart={(event: DragStartEvent) => {
+            if (!board.readOnly) setActiveItem(board.items.find((item) => item.id === event.active.id) || null);
+          }}
           onDragCancel={() => setActiveItem(null)}
           onDragEnd={(event) => void onDragEnd(event)}
         >
@@ -176,6 +185,8 @@ export function ProgressBoard({
                 stage={stage}
                 items={itemsForStage(board.items, stage.id)}
                 initialPagination={board.pagination[stage.id]}
+                profileIds={profileIds}
+                readOnly={board.readOnly}
                 onOpenEvent={onOpenEvent}
                 onEditEvent={(item, applicationEvent) => setEditingEvent({ item, applicationEvent })}
                 onRename={renameStage}
@@ -183,23 +194,25 @@ export function ProgressBoard({
                 onAddEvent={() => setEventStage(stage)}
               />
             ))}
-            <AddStepColumn
-              open={addingStep}
-              name={newStepName}
-              saving={savingStep}
-              onOpen={() => setAddingStep(true)}
-              onNameChange={setNewStepName}
-              onCancel={() => {
-                setAddingStep(false);
-                setNewStepName("");
-              }}
-              onSubmit={addLastStage}
-            />
+            {!board.readOnly ? (
+              <AddStepColumn
+                open={addingStep}
+                name={newStepName}
+                saving={savingStep}
+                onOpen={() => setAddingStep(true)}
+                onNameChange={setNewStepName}
+                onCancel={() => {
+                  setAddingStep(false);
+                  setNewStepName("");
+                }}
+                onSubmit={addLastStage}
+              />
+            ) : null}
           </div>
           <DragOverlay>{activeItem ? <ApplicationCards item={activeItem} overlay /> : null}</DragOverlay>
         </DndContext>
       )}
-      {eventStage ? (
+      {eventStage && !board.readOnly ? (
         <CalendarEventModal
           initialRoundType={roundTypeForStage(eventStage)}
           targetStageId={eventStage.id}
@@ -207,7 +220,7 @@ export function ProgressBoard({
           onSaved={() => void loadBoard()}
         />
       ) : null}
-      {editingEvent ? (
+      {editingEvent && !board.readOnly ? (
         <CalendarEventModal
           initialEvent={editingEvent.applicationEvent}
           initialApplicationId={editingEvent.item.eventId}
@@ -229,6 +242,8 @@ function BoardColumn({
   onRename,
   onDelete,
   onAddEvent,
+  profileIds,
+  readOnly,
 }: {
   stage: ProgressStage;
   items: ProgressBoardItem[];
@@ -238,8 +253,10 @@ function BoardColumn({
   onRename: (stage: ProgressStage) => void;
   onDelete: (stage: ProgressStage) => void;
   onAddEvent: () => void;
+  profileIds: string;
+  readOnly: boolean;
 }) {
-  const { setNodeRef, isOver } = useDroppable({ id: stage.id });
+  const { setNodeRef, isOver } = useDroppable({ id: stage.id, disabled: readOnly });
   const [query, setQuery] = useState("");
   const [pagedItems, setPagedItems] = useState(items);
   const [pagination, setPagination] = useState(initialPagination);
@@ -265,6 +282,7 @@ function BoardColumn({
           q: normalizedQuery,
           page: 1,
           pageSize: BOARD_PAGE_SIZE,
+          profileIds,
         });
         if (!cancelled) {
           setPagedItems(result.items);
@@ -283,7 +301,7 @@ function BoardColumn({
       cancelled = true;
       window.clearTimeout(timeout);
     };
-  }, [normalizedQuery, stage.id]);
+  }, [normalizedQuery, profileIds, stage.id]);
 
   async function loadNextPage(event: UIEvent<HTMLDivElement>) {
     if (!remainingCount || loadingPage || !pagination || pagination.page >= pagination.totalPages) return;
@@ -296,6 +314,7 @@ function BoardColumn({
           q: normalizedQuery,
           page: pagination.page + 1,
           pageSize: pagination.pageSize,
+          profileIds,
         });
         setPagedItems((current) => [
           ...current,
@@ -317,7 +336,7 @@ function BoardColumn({
             {pagination?.total ?? pagedItems.length}
           </span>
         </span>
-        {!stage.isSystem ? (
+        {!readOnly && !stage.isSystem ? (
           <span className="stage-actions">
             <button type="button" onClick={() => onRename(stage)} aria-label={`Rename ${stage.name}`}>✎</button>
             <button type="button" onClick={() => onDelete(stage)} aria-label={`Delete ${stage.name}`}>×</button>
@@ -335,7 +354,7 @@ function BoardColumn({
       </label>
       <div className="board-card-list" onScroll={(event) => void loadNextPage(event)}>
         {pagedItems.map((item) => (
-          <DraggableCard key={item.id} item={item} onOpenEvent={onOpenEvent} onEditEvent={onEditEvent} />
+          <DraggableCard key={item.id} item={item} readOnly={readOnly} onOpenEvent={onOpenEvent} onEditEvent={onEditEvent} />
         ))}
         {!pagedItems.length && !loadingPage ? (
           <div className="board-column-empty">
@@ -348,14 +367,16 @@ function BoardColumn({
           </div>
         ) : null}
       </div>
-      <button
-        className="board-add-schedule"
-        type="button"
-        title={`Add an event in ${stage.name}`}
-        onClick={onAddEvent}
-      >
-        + Add event
-      </button>
+      {!readOnly ? (
+        <button
+          className="board-add-schedule"
+          type="button"
+          title={`Add an event in ${stage.name}`}
+          onClick={onAddEvent}
+        >
+          + Add event
+        </button>
+      ) : null}
     </section>
   );
 }
@@ -415,14 +436,16 @@ function AddStepColumn({
 
 function DraggableCard({
   item,
+  readOnly,
   onOpenEvent,
   onEditEvent,
 }: {
   item: ProgressBoardItem;
+  readOnly: boolean;
   onOpenEvent: (eventId: string) => void;
   onEditEvent: (item: ProgressBoardItem, applicationEvent: ProgressBoardItem["events"][number]) => void;
 }) {
-  const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({ id: item.id });
+  const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({ id: item.id, disabled: readOnly });
   return (
     <div
       ref={setNodeRef}
@@ -432,8 +455,8 @@ function DraggableCard({
       <ApplicationCards
         item={item}
         onOpen={() => onOpenEvent(item.eventId)}
-        onEditEvent={(applicationEvent) => onEditEvent(item, applicationEvent)}
-        dragProps={{ ...listeners, ...attributes }}
+        onEditEvent={readOnly ? undefined : (applicationEvent) => onEditEvent(item, applicationEvent)}
+        dragProps={readOnly ? undefined : { ...listeners, ...attributes }}
       />
     </div>
   );
@@ -494,6 +517,7 @@ function ApplicationCard({
         <button className="board-card-main" type="button" onClick={onOpen}>
           <strong>{companyName(item)}</strong>
           <span>{item.event.jobTitle || item.event.extractedJobTitle || "Unknown role"}</span>
+          <small>{item.event.owner.displayName || item.event.owner.email}</small>
         </button>
         {!overlay ? <button className="drag-handle" type="button" aria-label="Drag application" {...dragProps}>⠿</button> : null}
       </div>

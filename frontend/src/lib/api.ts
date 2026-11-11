@@ -8,6 +8,7 @@ import type {
   InterviewOutcome,
   InterviewRoundType,
   ManualResumeEventInput,
+  ProfileSummary,
   ResumeEventDto,
   ResumeEventQuery,
   UpdateApplicationInput,
@@ -19,6 +20,7 @@ export type ProgressBoardEvent = Partial<ResumeEventDto> & {
   jobTitle: string | null;
   status: ApplicationStatus;
   resumeFilename: string;
+  owner: ProfileSummary;
 };
 
 export type ProgressStage = {
@@ -41,6 +43,7 @@ export type ProgressBoardItem = {
 export type ProgressBoardResponse = {
   stages: ProgressStage[];
   items: ProgressBoardItem[];
+  readOnly: boolean;
   pagination: Record<string, {
     page: number;
     pageSize: number;
@@ -241,7 +244,9 @@ export function queryString(filters: Partial<ResumeEventQuery>) {
 
 export const api = {
   me: () => apiFetch<{ user: AuthUser }>("/auth/me"),
-  stats: () => apiFetch<DashboardStatsDto>("/dashboard/stats"),
+  profiles: () => apiFetch<{ profiles: ProfileSummary[] }>("/profiles"),
+  stats: (profileIds = "all") =>
+    apiFetch<DashboardStatsDto>(`/dashboard/stats?${queryString({ profileIds })}`),
   events: (filters: Partial<ResumeEventQuery>) =>
     apiFetch<{ events: ResumeEventDto[]; total: number; totalPages: number; page: number; pageSize: number }>(
       `/resume-events?${queryString(filters)}`,
@@ -266,7 +271,7 @@ export const api = {
     }),
   deleteApplicationEvent: (applicationId: string, applicationEventId: string) =>
     apiFetch<void>(`/resume-events/${applicationId}/events/${applicationEventId}`, { method: "DELETE" }),
-  progressBoard: (filters: { stageId?: string; q?: string; page?: number; pageSize?: number } = {}) =>
+  progressBoard: (filters: { stageId?: string; q?: string; page?: number; pageSize?: number; profileIds?: string } = {}) =>
     apiFetch<ProgressBoardResponse>(`/progress-board?${queryString(filters)}`),
   progressCandidates: (q = "", includeAdded = false) =>
     apiFetch<{ events: ProgressCandidate[] }>(
@@ -296,9 +301,9 @@ export const api = {
     }),
   deleteProgressStage: (stageId: string) =>
     apiFetch<void>(`/progress-board/stages/${stageId}`, { method: "DELETE" }),
-  calendarEvents: (start: string, end: string) =>
+  calendarEvents: (start: string, end: string, profileIds = "all") =>
     apiFetch<{ events: CalendarEventDto[] }>(
-      `/calendar/events?${new URLSearchParams({ start, end })}`,
+      `/calendar/events?${new URLSearchParams({ start, end, profileIds })}`,
     ),
   createCalendarEvent: (body: CalendarEventInput) =>
     apiFetch<{ applicationEventId: string }>("/calendar/events", {

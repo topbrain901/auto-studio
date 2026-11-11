@@ -7,6 +7,7 @@ import {
 
 export const resumeEventDtoSelect = {
   id: true,
+  userId: true,
   jobUrl: true,
   jobDescription: true,
   companyName: true,
@@ -35,6 +36,14 @@ export const resumeEventDtoSelect = {
   resumeScreenshotMime: true,
   createdAt: true,
   updatedAt: true,
+  user: {
+    select: {
+      id: true,
+      email: true,
+      displayName: true,
+      role: true,
+    },
+  },
   applicationEvents: {
     select: applicationEventSelect,
     orderBy: [{ startAt: "asc" }, { createdAt: "asc" }],
@@ -46,6 +55,7 @@ type ResumeEventForDto = Prisma.TailoredResumeEventGetPayload<{ select: typeof r
 export function toResumeEventDto(event: ResumeEventForDto): ResumeEventDto {
   return {
     id: event.id,
+    owner: event.user,
     jobUrl: event.jobUrl,
     jobDescription: event.jobDescription,
     companyName: event.companyName,

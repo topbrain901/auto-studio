@@ -64,6 +64,16 @@ describe("resumeDownloadEventSchema", () => {
     expect(parsed.sourceEvent).toBe("jerry_tailored_resume");
   });
 
+  it("accepts CGG Autobid submissions", () => {
+    const parsed = resumeDownloadEventSchema.parse({
+      resumeFilename: "Steven_Atkins_Resume.pdf",
+      idempotencyKey: "cgg:abc123",
+      sourceEvent: "cgg_autobid_submitted",
+    });
+
+    expect(parsed.sourceEvent).toBe("cgg_autobid_submitted");
+  });
+
   it("accepts an optional resume file payload", () => {
     const parsed = resumeDownloadEventSchema.parse({
       resumeFilename: "Jared Michael Blatt_Acme_Senior Engineer.docx",
@@ -164,6 +174,11 @@ describe("resumeEventQuerySchema", () => {
 
   it("parses a false phone filter without truthy string coercion", () => {
     expect(resumeEventQuerySchema.parse({ hasPhone: "false" }).hasPhone).toBe(false);
+  });
+
+  it("accepts an exact CGG source filter", () => {
+    expect(resumeEventQuerySchema.parse({ sourceEvent: "cgg_autobid_submitted" }).sourceEvent)
+      .toBe("cgg_autobid_submitted");
   });
 });
 

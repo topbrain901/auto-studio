@@ -17,6 +17,7 @@ const envSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   API_HOST: z.string().default("0.0.0.0"),
   API_PORT: z.coerce.number().int().min(1).max(65535).default(4001),
+  CORS_ORIGINS: z.string().default(""),
   DATABASE_URL: postgresUrl,
   DIRECT_URL: postgresUrl.optional(),
   JWT_ACCESS_SECRET: z.string().min(16).optional(),
@@ -50,6 +51,7 @@ export function parseEnv(source: NodeJS.ProcessEnv) {
     : {
         API_HOST: "0.0.0.0",
         API_PORT: "4001",
+        CORS_ORIGINS: "http://localhost:5173,http://127.0.0.1:5173",
         DATABASE_URL: "postgresql://rorex:rorex@localhost:5432/rorex?schema=public",
         DIRECT_URL: "postgresql://rorex:rorex@localhost:5432/rorex?schema=public",
         JWT_ACCESS_SECRET: "local-development-access-secret-change-before-production",

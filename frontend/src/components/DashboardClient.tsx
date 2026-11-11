@@ -5,6 +5,7 @@ import {
   type AuthUser,
   type DashboardStatsDto,
   type ManualResumeEventInput,
+  type ProfileSummary,
   type ResumeEventDto,
   type ResumeEventQuery,
   type UpdateApplicationInput,
@@ -93,6 +94,7 @@ const initialFilters: Partial<ResumeEventQuery> = {
   title: "",
   jobUrl: "",
   keyword: "",
+  sourceEvent: undefined,
   status: undefined,
   hasPhone: undefined,
   sort: "newest",
@@ -101,6 +103,9 @@ const initialFilters: Partial<ResumeEventQuery> = {
 };
 
 const PAGE_SIZES = [25, 50, 100];
+const PROFILE_SELECTION_KEY = "rorex_selected_profiles";
+const CGG_SOURCE = "cgg_autobid_submitted";
+const isCggAutobid = (event: ResumeEventDto) => event.sourceEvent === CGG_SOURCE;
 
 const NAV_ITEMS: Array<[MenuKey, string, IconName, string]> = [
   ["overview", "Overview", "overview", "/dashboard/overview"],
@@ -110,6 +115,27 @@ const NAV_ITEMS: Array<[MenuKey, string, IconName, string]> = [
   ["extension", "Extension", "extension", "/dashboard/extension"],
   ["settings", "Settings", "settings", "/dashboard/settings"],
 ];
+
+function profileLabel(profile: ProfileSummary) {
+  return profile.displayName || profile.email;
+}
+
+function profileQuery(ids: string[], profiles: ProfileSummary[]) {
+  return profiles.length > 0 && ids.length === profiles.length ? "all" : ids.join(",");
+}
+
+function storedProfileSelection(profiles: ProfileSummary[]) {
+  if (typeof window === "undefined") return profiles.map((profile) => profile.id);
+  try {
+    const stored = JSON.parse(window.localStorage.getItem(PROFILE_SELECTION_KEY) || '"all"') as string[] | "all";
+    if (stored === "all") return profiles.map((profile) => profile.id);
+    const validIds = new Set(profiles.map((profile) => profile.id));
+    const selected = stored.filter((id) => validIds.has(id));
+    return selected.length ? selected : profiles.map((profile) => profile.id);
+  } catch {
+    return profiles.map((profile) => profile.id);
+  }
+}
 
 function AppIcon({ name, size = 18 }: { name: IconName; size?: number }) {
   const commonProps = {
@@ -158,9 +184,83 @@ function AppIcon({ name, size = 18 }: { name: IconName; size?: number }) {
   }
 }
 
+function ProfileSelector({
+  profiles,
+  selectedIds,
+  currentUserId,
+  onChange,
+}: {
+  profiles: ProfileSummary[];
+  selectedIds: string[];
+  currentUserId: string | undefined;
+  onChange: (ids: string[]) => void;
+}) {
+  const [search, setSearch] = useState("");
+  const selected = new Set(selectedIds);
+  const visible = profiles.filter((profile) =>
+    `${profile.displayName || ""} ${profile.email}`.toLowerCase().includes(search.trim().toLowerCase()));
+  const allSelected = profiles.length > 0 && selectedIds.length === profiles.length;
+
+  function toggle(id: string) {
+    const next = selected.has(id)
+      ? selectedIds.filter((selectedId) => selectedId !== id)
+      : [...selectedIds, id];
+    if (next.length) onChange(next);
+  }
+
+  return (
+    <details className="profile-selector">
+      <summary className="button secondary compact">
+        Profiles: {allSelected ? "All" : selectedIds.length}
+      </summary>
+      <div className="profile-selector-menu">
+        <input
+          className="input"
+          type="search"
+          placeholder="Find a profile..."
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
+        />
+        <div className="profile-selector-actions">
+          <button type="button" className="button ghost compact" onClick={() => onChange(profiles.map((profile) => profile.id))}>
+            Select all
+          </button>
+          <button
+            type="button"
+            className="button ghost compact"
+            onClick={() => {
+              if (currentUserId) onChange([currentUserId]);
+            }}
+          >
+            My profile
+          </button>
+        </div>
+        <div className="profile-selector-list">
+          {visible.map((profile) => (
+            <label className="profile-selector-option" key={profile.id}>
+              <input
+                type="checkbox"
+                checked={selected.has(profile.id)}
+                onChange={() => toggle(profile.id)}
+              />
+              <span>
+                <strong>{profileLabel(profile)}</strong>
+                {profile.displayName ? <small>{profile.email}</small> : null}
+              </span>
+            </label>
+          ))}
+          {!visible.length ? <span className="faint">No profiles found.</span> : null}
+        </div>
+      </div>
+    </details>
+  );
+}
+
 export function DashboardClient() {
   const navigate = useNavigate();
   const [user, setUser] = useState<AuthUser | null>(null);
+  const [profiles, setProfiles] = useState<ProfileSummary[]>([]);
+  const [selectedProfileIds, setSelectedProfileIds] = useState<string[]>([]);
   const [stats, setStats] = useState<DashboardStatsDto | null>(null);
   const [events, setEvents] = useState<ResumeEventDto[]>([]);
   const [total, setTotal] = useState(0);
@@ -198,14 +298,22 @@ export function DashboardClient() {
   async function loadAll(nextFilters = filters) {
     setError("");
     try {
-      const [me, nextStats, eventResult, filterResult, tokenResult] = await Promise.all([
+      const [me, profileResult] = await Promise.all([
         api.me(),
-        api.stats(),
-        api.events(nextFilters),
+        api.profiles(),
+      ]);
+      const nextSelection = storedProfileSelection(profileResult.profiles);
+      const selected = profileQuery(nextSelection, profileResult.profiles);
+      const scopedFilters = { ...nextFilters, profileIds: selected };
+      const [nextStats, eventResult, filterResult, tokenResult] = await Promise.all([
+        api.stats(selected),
+        api.events(scopedFilters),
         api.savedFilters(),
         api.extensionTokens(),
       ]);
       setUser(me.user);
+      setProfiles(profileResult.profiles);
+      setSelectedProfileIds(nextSelection);
       setStats(nextStats);
       setEvents(eventResult.events);
       setTotal(eventResult.total);
@@ -224,7 +332,10 @@ export function DashboardClient() {
   async function loadEvents(nextFilters: Partial<ResumeEventQuery>) {
     setError("");
     try {
-      const result = await api.events(nextFilters);
+      const result = await api.events({
+        ...nextFilters,
+        profileIds: profileQuery(selectedProfileIds, profiles),
+      });
       setEvents(result.events);
       setTotal(result.total);
       setTotalPages(result.totalPages);
@@ -300,9 +411,39 @@ export function DashboardClient() {
 
   async function refreshStats() {
     try {
-      setStats(await api.stats());
+      setStats(await api.stats(profileQuery(selectedProfileIds, profiles)));
     } catch {
       // stats refresh is best-effort after inline updates
+    }
+  }
+
+  async function changeProfileSelection(ids: string[]) {
+    if (!ids.length) return;
+    setSelectedProfileIds(ids);
+    window.localStorage.setItem(
+      PROFILE_SELECTION_KEY,
+      JSON.stringify(ids.length === profiles.length ? "all" : ids),
+    );
+    const selected = profileQuery(ids, profiles);
+    const nextFilters = { ...filters, page: 1 };
+    setFilters(nextFilters);
+    setSelectedEvent(null);
+    setManualEditor(null);
+    setEventEditor(null);
+    setError("");
+    try {
+      const [nextStats, eventResult] = await Promise.all([
+        api.stats(selected),
+        api.events({ ...nextFilters, profileIds: selected }),
+      ]);
+      setStats(nextStats);
+      setEvents(eventResult.events);
+      setTotal(eventResult.total);
+      setTotalPages(eventResult.totalPages);
+      setBoardRefreshToken((current) => current + 1);
+    } catch (err) {
+      if (handleAuthError(err)) return;
+      setError(err instanceof Error ? err.message : "Failed to change profile selection.");
     }
   }
 
@@ -429,7 +570,10 @@ export function DashboardClient() {
     setError("");
     setExportingUrls(true);
     try {
-      const { urls } = await api.eventUrls(filters);
+      const { urls } = await api.eventUrls({
+        ...filters,
+        profileIds: profileQuery(selectedProfileIds, profiles),
+      });
       if (!urls.length) {
         setError("No job URLs match the current filters.");
         return;
@@ -472,12 +616,22 @@ export function DashboardClient() {
 
   const initials = (user?.displayName || user?.email || "?").slice(0, 2);
   const accountName = user?.displayName || user?.email.split("@")[0] || "Your account";
+  const canEdit = selectedProfileIds.length === 1 && selectedProfileIds[0] === user?.id;
+  const selectedProfilesLabel = selectedProfileIds.length === profiles.length
+    ? "All profiles"
+    : `${selectedProfileIds.length} profile${selectedProfileIds.length === 1 ? "" : "s"}`;
 
   return (
     <div className="shell">
       <header className="topbar">
         <BrandLogo />
         <span className="spacer" />
+        <ProfileSelector
+          profiles={profiles}
+          selectedIds={selectedProfileIds}
+          currentUserId={user?.id}
+          onChange={(ids) => void changeProfileSelection(ids)}
+        />
         <span className="user-chip">
           <span className="avatar">{initials}</span>
           <span className="user-meta">
@@ -510,12 +664,13 @@ export function DashboardClient() {
             element={
               <Overview
                 stats={stats}
-                userName={accountName}
+                userName={selectedProfilesLabel}
                 openHistory={() => navigate("/dashboard/history")}
                 addApplication={() => {
                   setManualEditor({ mode: "create" });
                   navigate("/dashboard/history");
                 }}
+                canEdit={canEdit}
               />
             }
           />
@@ -523,6 +678,7 @@ export function DashboardClient() {
             path="history"
             element={
               <History
+                canEdit={canEdit}
                 events={events}
                 total={total}
                 totalPages={totalPages}
@@ -565,6 +721,7 @@ export function DashboardClient() {
                 <ProgressBoard
                   refreshToken={boardRefreshToken}
                   onOpenEvent={(eventId) => void openResumeEvent(eventId)}
+                  profileIds={profileQuery(selectedProfileIds, profiles)}
                 />
               </Suspense>
             }
@@ -573,7 +730,11 @@ export function DashboardClient() {
             path="calendar"
             element={
               <Suspense fallback={<DashboardRouteFallback />}>
-                <ApplicationCalendar onBoardChanged={refreshBoard} />
+                <ApplicationCalendar
+                  onBoardChanged={refreshBoard}
+                  profileIds={profileQuery(selectedProfileIds, profiles)}
+                  readOnly={!canEdit}
+                />
               </Suspense>
             }
           />
@@ -608,6 +769,7 @@ export function DashboardClient() {
         >
           <JobDetailPane
             event={selectedEvent}
+            canEdit={canEdit}
             isLoadingDetail={loadingDetailId === selectedEvent.id}
             downloadResumeFile={downloadResumeFile}
             downloadingEventId={downloadingEventId}
@@ -695,11 +857,13 @@ function Overview({
   userName,
   openHistory,
   addApplication,
+  canEdit,
 }: {
   stats: DashboardStatsDto | null;
   userName: string;
   openHistory: () => void;
   addApplication: () => void;
+  canEdit: boolean;
 }) {
   const [activityView, setActivityView] = useState<"daily" | "weekly">("daily");
   if (!stats) return <p className="muted">No dashboard data yet.</p>;
@@ -749,9 +913,11 @@ function Overview({
           <button className="button secondary" onClick={openHistory}>
             View history <AppIcon name="arrow" size={15} />
           </button>
-          <button className="button" onClick={addApplication}>
-            <AppIcon name="plus" size={16} /> Add application
-          </button>
+          {canEdit ? (
+            <button className="button" onClick={addApplication}>
+              <AppIcon name="plus" size={16} /> Add application
+            </button>
+          ) : null}
         </div>
       </div>
 
@@ -1040,6 +1206,7 @@ function RankCard({ title, rows, max, embedded = false }: { title: string; rows:
 /* ---------------- History (master-detail) ---------------- */
 
 function History({
+  canEdit,
   events,
   total,
   totalPages,
@@ -1069,6 +1236,7 @@ function History({
   updateManualHistory,
   requestDeleteResumeHistory,
 }: {
+  canEdit: boolean;
   events: ResumeEventDto[];
   total: number;
   totalPages: number;
@@ -1113,9 +1281,11 @@ function History({
           </p>
         </div>
         <div className="history-head-actions">
-          <button className="button compact" type="button" onClick={openManualCreate}>
-            + Add history
-          </button>
+          {canEdit ? (
+            <button className="button compact" type="button" onClick={openManualCreate}>
+              + Add history
+            </button>
+          ) : null}
           <form className="saved-filter-form" onSubmit={saveCurrentFilter}>
             {savedFilters.map((saved) => (
               <button key={saved.id} type="button" className="button ghost compact" onClick={() => void applySavedFilter(saved)}>
@@ -1190,6 +1360,20 @@ function History({
               </select>
             </label>
             <label className="field narrow">
+              Source
+              <select
+                className="select"
+                value={filters.sourceEvent || ""}
+                onChange={(event) => setFilters({
+                  ...filters,
+                  sourceEvent: event.target.value ? event.target.value as ResumeEventQuery["sourceEvent"] : undefined,
+                })}
+              >
+                <option value="">Any</option>
+                <option value={CGG_SOURCE}>CGG Autobid</option>
+              </select>
+            </label>
+            <label className="field narrow">
               From
               <input className="input" type="date" value={filters.dateFrom || ""} onChange={(event) => setFilters({ ...filters, dateFrom: event.target.value })} />
             </label>
@@ -1219,9 +1403,11 @@ function History({
               <thead>
                 <tr>
                   <th>No</th>
+                  <th>Profile</th>
                   <th>Company</th>
                   <th>Title</th>
                   <th>Status</th>
+                  <th>Source</th>
                   <th>Phone</th>
                   <th>Job URL</th>
                   <th>Date</th>
@@ -1233,15 +1419,24 @@ function History({
                   <tr key={event.id} className={selectedEvent?.id === event.id ? "selected" : ""} onClick={() => void selectEvent(event)}>
                     <td className="faint">{from + index}</td>
                     <td>
+                      <span className="profile-owner">
+                        <strong>{profileLabel(event.owner)}</strong>
+                        {event.owner.displayName ? <small>{event.owner.email}</small> : null}
+                      </span>
+                    </td>
+                    <td>
                       <span className="cell-main">{event.companyName || event.extractedCompanyName || "Unknown"}</span>
                     </td>
                     <td>{event.jobTitle || event.extractedJobTitle || "Unknown"}</td>
                     <td onClick={(click) => click.stopPropagation()}>
-                      <StatusSelect
-                        value={event.status}
-                        onChange={(status) => void updateApplication(event.id, { status })}
-                      />
+                      {canEdit ? (
+                        <StatusSelect
+                          value={event.status}
+                          onChange={(status) => void updateApplication(event.id, { status })}
+                        />
+                      ) : <StatusPill status={event.status} />}
                     </td>
+                    <td>{isCggAutobid(event) ? <span className="badge cgg">CGG Autobid</span> : <span className="badge gray">Other</span>}</td>
                     <td>{event.recruiterPhone ? <span className="badge green">{event.recruiterPhone}</span> : <span className="badge gray">—</span>}</td>
                     <td title={event.jobUrl || "No job URL"}>
                       {event.jobUrl ? (
@@ -1255,12 +1450,16 @@ function History({
                     <td className="faint">{new Date(event.createdAt).toLocaleDateString()}</td>
                     <td className="action-cell" onClick={(click) => click.stopPropagation()}>
                       <ResumeFileActions event={event} downloadResumeFile={downloadResumeFile} downloadingEventId={downloadingEventId} />
-                      <button className="button ghost compact" type="button" onClick={() => openManualEdit(event)}>
-                        Edit
-                      </button>
-                      <button className="button danger compact" type="button" onClick={() => requestDeleteResumeHistory(event)}>
-                        Delete
-                      </button>
+                      {canEdit ? (
+                        <>
+                          <button className="button ghost compact" type="button" onClick={() => openManualEdit(event)}>
+                            Edit
+                          </button>
+                          <button className="button danger compact" type="button" onClick={() => requestDeleteResumeHistory(event)}>
+                            Delete
+                          </button>
+                        </>
+                      ) : null}
                     </td>
                   </tr>
                 ))}
@@ -1316,6 +1515,10 @@ function StatusSelect({ value, onChange }: { value: ApplicationStatus; onChange:
       ))}
     </select>
   );
+}
+
+function StatusPill({ status }: { status: ApplicationStatus }) {
+  return <span className={`badge status-readonly ${STATUS_CLASS[status]}`}>{STATUS_LABELS[status]}</span>;
 }
 
 function toDatetimeLocal(iso: string | null) {
@@ -1574,6 +1777,7 @@ function ManualResumeHistoryForm({
 
 function JobDetailPane({
   event,
+  canEdit,
   isLoadingDetail,
   downloadResumeFile,
   downloadingEventId,
@@ -1584,6 +1788,7 @@ function JobDetailPane({
   editApplicationEvent,
 }: {
   event: ResumeEventDto | null;
+  canEdit: boolean;
   isLoadingDetail: boolean;
   downloadResumeFile: (event: ResumeEventDto) => Promise<void>;
   downloadingEventId: string | null;
@@ -1628,23 +1833,30 @@ function JobDetailPane({
         <div>
           <h3>{event.companyName || event.extractedCompanyName || "Unknown company"}</h3>
           <span className="faint">{event.jobTitle || event.extractedJobTitle || "Unknown title"}</span>
+          <span className="profile-detail-owner">Profile: {profileLabel(event.owner)}</span>
           {isLoadingDetail ? <span className="detail-loading">Refreshing from backend...</span> : null}
         </div>
         <div className="detail-actions">
           <ResumeFileActions event={event} downloadResumeFile={downloadResumeFile} downloadingEventId={downloadingEventId} />
-          <button className="button ghost compact" type="button" onClick={() => openManualEdit(event)}>
-            Edit
-          </button>
-          <button className="button danger compact" type="button" onClick={() => requestDeleteResumeHistory(event)}>
-            Delete
-          </button>
+          {canEdit ? (
+            <>
+              <button className="button ghost compact" type="button" onClick={() => openManualEdit(event)}>
+                Edit
+              </button>
+              <button className="button danger compact" type="button" onClick={() => requestDeleteResumeHistory(event)}>
+                Delete
+              </button>
+            </>
+          ) : null}
         </div>
       </div>
       <dl className="detail-rows">
         <div className="detail-row">
           <dt>Status</dt>
           <dd>
-            <StatusSelect value={event.status} onChange={(status) => void updateApplication(event.id, { status })} />
+            {canEdit
+              ? <StatusSelect value={event.status} onChange={(status) => void updateApplication(event.id, { status })} />
+              : <StatusPill status={event.status} />}
           </dd>
         </div>
         {event.appliedAt ? (
@@ -1697,7 +1909,7 @@ function JobDetailPane({
         </div>
         <div className="detail-row">
           <dt>Source</dt>
-          <dd className="mono">{event.sourceEvent}</dd>
+          <dd>{isCggAutobid(event) ? <span className="badge cgg">CGG Autobid</span> : <span className="mono">{event.sourceEvent}</span>}</dd>
         </div>
         <div className="detail-row">
           <dt>Downloaded</dt>
@@ -1740,7 +1952,7 @@ function JobDetailPane({
       <div className="card-body detail-section">
         <div className="detail-section-head">
           <h4>Recruiter contact</h4>
-          {contactDirty ? (
+          {canEdit && contactDirty ? (
             <button
               className="button compact"
               type="button"
@@ -1760,21 +1972,21 @@ function JobDetailPane({
           <label className="field">
             Name
             <div className="copy-input-row">
-              <input className="input" placeholder="Recruiter name" value={recruiterName} onChange={(change) => setRecruiterName(change.target.value)} />
+              <input className="input" readOnly={!canEdit} placeholder="Recruiter name" value={recruiterName} onChange={(change) => setRecruiterName(change.target.value)} />
               <CopyBtn value={recruiterName} title="Copy name" />
             </div>
           </label>
           <label className="field">
             Email
             <div className="copy-input-row">
-              <input className="input" type="email" placeholder="recruiter@company.com" value={recruiterEmail} onChange={(change) => setRecruiterEmail(change.target.value)} />
+              <input className="input" readOnly={!canEdit} type="email" placeholder="recruiter@company.com" value={recruiterEmail} onChange={(change) => setRecruiterEmail(change.target.value)} />
               <CopyBtn value={recruiterEmail} title="Copy email" />
             </div>
           </label>
           <label className="field">
             Phone
             <div className="copy-input-row">
-              <input className="input" placeholder="(555) 123-4567" value={recruiterPhone} onChange={(change) => setRecruiterPhone(change.target.value)} />
+              <input className="input" readOnly={!canEdit} placeholder="(555) 123-4567" value={recruiterPhone} onChange={(change) => setRecruiterPhone(change.target.value)} />
               <CopyBtn value={recruiterPhone} title="Copy phone" />
             </div>
           </label>
@@ -1784,17 +1996,18 @@ function JobDetailPane({
       <div className="card-body detail-section">
         <div className="detail-section-head">
           <h4>Notes</h4>
-          {notesDirty ? (
+          {canEdit && notesDirty ? (
             <button className="button compact" type="button" onClick={() => void updateApplication(event.id, { notes: notes.trim() || null })}>
               Save
             </button>
           ) : null}
         </div>
-        <textarea className="textarea" rows={4} placeholder="Salary range, who you spoke to, next steps..." value={notes} onChange={(change) => setNotes(change.target.value)} />
+        <textarea className="textarea" readOnly={!canEdit} rows={4} placeholder="Salary range, who you spoke to, next steps..." value={notes} onChange={(change) => setNotes(change.target.value)} />
       </div>
 
       <ApplicationEventsList
         application={event}
+        readOnly={!canEdit}
         onAdd={() => addApplicationEvent(event)}
         onEdit={(applicationEvent) => editApplicationEvent(event, applicationEvent)}
       />
@@ -1804,10 +2017,12 @@ function JobDetailPane({
 
 function ApplicationEventsList({
   application,
+  readOnly,
   onAdd,
   onEdit,
 }: {
   application: ResumeEventDto;
+  readOnly: boolean;
   onAdd: () => void;
   onEdit: (event: ApplicationEventDto) => void;
 }) {
@@ -1820,13 +2035,15 @@ function ApplicationEventsList({
         <h4>Events</h4>
         <div className="detail-section-actions">
           <span className="faint">{events.length}</span>
-          <button className="button secondary compact" type="button" onClick={onAdd}>+ Add event</button>
+          {!readOnly ? <button className="button secondary compact" type="button" onClick={onAdd}>+ Add event</button> : null}
         </div>
       </div>
       {events.length ? (
         <div className="schedule-detail-list">
           {events.map((event) => (
-            <button className="schedule-detail-item application-event-row" type="button" key={event.id} onClick={() => onEdit(event)}>
+            <button className="schedule-detail-item application-event-row" type="button" key={event.id} onClick={() => {
+              if (!readOnly) onEdit(event);
+            }}>
               <span>
                 <strong>{event.title}</strong>
                 <small>{formatEventType(event.roundType)} · {formatEventType(event.outcome)}</small>

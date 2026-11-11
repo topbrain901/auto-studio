@@ -203,7 +203,7 @@ export async function deleteApplicationEvent(
 export function applicationEventToCalendarEvent(
   event: ApplicationEventForDto,
   application: { id: string; companyName: string; jobTitle: string },
-): CalendarEventDto {
+): Omit<CalendarEventDto, "owner"> {
   return {
     id: event.id,
     title: event.title,

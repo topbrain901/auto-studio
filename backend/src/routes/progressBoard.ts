@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { Prisma, type ApplicationStatus } from "@prisma/client";
 import {
+  APPLICATION_STATUSES,
   createProgressBoardItemSchema,
   createProgressStageSchema,
   isAppliedStatus,
@@ -22,6 +23,7 @@ import {
   isVisibleProgressStage,
   reconcileApplicationEventProgress,
 } from "../utils/progressBoard.js";
+import { isSelfOnlyScope, resolveProfileScope } from "../utils/profileScope.js";
 
 export const progressBoardRouter = Router();
 
@@ -36,6 +38,14 @@ const progressBoardEventSelect = {
   jobUrl: true,
   appliedAt: true,
   statusUpdatedAt: true,
+  user: {
+    select: {
+      id: true,
+      email: true,
+      displayName: true,
+      role: true,
+    },
+  },
 } satisfies Prisma.TailoredResumeEventSelect;
 
 const progressBoardItemSelect = {
@@ -71,6 +81,7 @@ function toProgressBoardItemDto(item: ItemForDto): ProgressBoardItemDto {
       jobUrl: item.event.jobUrl,
       appliedAt: item.event.appliedAt?.toISOString() ?? null,
       statusUpdatedAt: item.event.statusUpdatedAt?.toISOString() ?? null,
+      owner: item.event.user,
     },
     events: item.event.applicationEvents.map(toApplicationEventDto),
   };
@@ -110,6 +121,92 @@ progressBoardRouter.get("/progress-board", requireAuth, async (req, res, next) =
   try {
     const query = progressBoardQuerySchema.parse(req.query);
     const userId = req.user!.id;
+    const scope = await resolveProfileScope(query.profileIds);
+    if (!isSelfOnlyScope(scope.ids, userId)) {
+      const q = query.q.trim();
+      const requestedStatus = query.stageId?.startsWith("status:")
+        ? query.stageId.slice("status:".length) as ApplicationStatus
+        : null;
+      const statuses = requestedStatus && APPLICATION_STATUSES.includes(requestedStatus)
+        ? [requestedStatus]
+        : APPLICATION_STATUSES;
+      const pageResults = await Promise.all(statuses.map(async (status) => {
+        const where: Prisma.TailoredResumeEventWhereInput = {
+          userId: { in: scope.ids },
+          status,
+          ...(q ? {
+            OR: [
+              { companyName: { contains: q, mode: "insensitive" } },
+              { extractedCompanyName: { contains: q, mode: "insensitive" } },
+              { jobTitle: { contains: q, mode: "insensitive" } },
+              { extractedJobTitle: { contains: q, mode: "insensitive" } },
+              { resumeFilename: { contains: q, mode: "insensitive" } },
+            ],
+          } : {}),
+        };
+        const [total, events] = await Promise.all([
+          prisma.tailoredResumeEvent.count({ where }),
+          prisma.tailoredResumeEvent.findMany({
+            where,
+            orderBy: [{ updatedAt: "desc" }, { createdAt: "desc" }],
+            skip: (query.page - 1) * query.pageSize,
+            take: query.pageSize,
+            select: {
+              ...progressBoardEventSelect,
+              applicationEvents: {
+                select: applicationEventSelect,
+                orderBy: [{ startAt: "asc" }, { createdAt: "asc" }],
+              },
+            },
+          }),
+        ]);
+        const stageId = `status:${status}`;
+        return {
+          stageId,
+          total,
+          items: events.map((event, index) => ({
+            id: `aggregate:${event.id}`,
+            eventId: event.id,
+            stageId,
+            position: (query.page - 1) * query.pageSize + index,
+            event: {
+              id: event.id,
+              companyName: event.companyName || event.extractedCompanyName,
+              jobTitle: event.jobTitle || event.extractedJobTitle,
+              status: event.status,
+              resumeFilename: event.resumeFilename,
+              jobUrl: event.jobUrl,
+              appliedAt: event.appliedAt?.toISOString() ?? null,
+              statusUpdatedAt: event.statusUpdatedAt?.toISOString() ?? null,
+              owner: event.user,
+            },
+            events: event.applicationEvents.map(toApplicationEventDto),
+          })),
+        };
+      }));
+
+      res.json({
+        readOnly: true,
+        stages: APPLICATION_STATUSES.map((status, position) => ({
+          id: `status:${status}`,
+          name: status.toLowerCase().replaceAll("_", " ").replace(/^\w/, (letter) => letter.toUpperCase()),
+          status,
+          position,
+          isSystem: true,
+        })),
+        items: pageResults.flatMap((result) => result.items),
+        pagination: Object.fromEntries(pageResults.map((result) => [
+          result.stageId,
+          {
+            page: query.page,
+            pageSize: query.pageSize,
+            total: result.total,
+            totalPages: Math.ceil(result.total / query.pageSize),
+          },
+        ])),
+      });
+      return;
+    }
     const stages = await ensureBuiltInProgressStages(userId);
     await reconcileApplicationEventProgress(userId, stages);
     const visibleStages = stages.filter(isVisibleProgressStage);
@@ -154,6 +251,7 @@ progressBoardRouter.get("/progress-board", requireAuth, async (req, res, next) =
     }));
 
     res.json({
+      readOnly: false,
       stages: visibleStages.map(toProgressStageDto),
       items: pageResults.flatMap((result) => result.items.map(toProgressBoardItemDto)),
       pagination: Object.fromEntries(pageResults.map((result) => [

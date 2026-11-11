@@ -27,18 +27,18 @@ describe("Rorex API app", () => {
     expect(response.body.database).toBe("unavailable");
   });
 
-  it("allows requests from any browser origin", async () => {
+  it("allows configured browser origins and rejects others", async () => {
     const { createApp } = await import("./app.js");
     await request(createApp())
       .get("/health")
-      .set("Origin", "http://192.168.1.25:3000")
-      .expect("Access-Control-Allow-Origin", "http://192.168.1.25:3000")
+      .set("Origin", "http://localhost:5173")
+      .expect("Access-Control-Allow-Origin", "http://localhost:5173")
       .expect(200);
-    await request(createApp())
+    const rejected = await request(createApp())
       .get("/health")
       .set("Origin", "https://example.com")
-      .expect("Access-Control-Allow-Origin", "https://example.com")
       .expect(200);
+    expect(rejected.headers["access-control-allow-origin"]).toBeUndefined();
   });
 
   it("uses cross-site-safe refresh cookies in production", async () => {

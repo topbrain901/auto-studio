@@ -31,10 +31,11 @@ Create a Render Blueprint from this repository; `render.yaml` defines the `rorex
 - `DATABASE_URL`: Neon pooled URL.
 - `DIRECT_URL`: Neon direct URL.
 - `JWT_ACCESS_SECRET` and `JWT_REFRESH_SECRET`: the Blueprint generates these. Keep them stable if configuring the service manually.
+- `CORS_ORIGINS`: comma-separated frontend origins, such as `https://rorex.vercel.app`.
 
 Render supplies `PORT`; the API binds to it automatically. On each new instance, the start command runs `prisma migrate deploy` before accepting traffic. `/health` checks the process and `/ready` checks PostgreSQL.
 
-The API reflects every browser origin in its CORS response, so frontends running on any hostname or IP address can connect without additional Render configuration.
+The API accepts credentialed browser requests only from `CORS_ORIGINS`. Add every production and preview frontend origin that should be allowed to connect.
 
 Do not run `npm run db:seed` in production. The current seed contains development credentials. Register the first production account through the application; the first registered user becomes the administrator.
 

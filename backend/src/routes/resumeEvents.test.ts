@@ -138,6 +138,67 @@ describe("extension resume status lifecycle", () => {
     expect(operation.update).not.toHaveProperty("appliedAt");
   }, 15_000);
 
+  it("stores a CGG resume idempotently and transitions it to APPLIED", async () => {
+    mocks.tailoredResumeEvent.findFirst.mockResolvedValue(null);
+    mocks.tailoredResumeEvent.findUnique.mockResolvedValue(null);
+    mocks.tailoredResumeEvent.upsert.mockResolvedValue({
+      ...resumeEvent("TAILORED"),
+      sourceEvent: "cgg_autobid_submitted",
+      resumeFilename: "Acme_Engineer_Jared Michael Blatt.pdf",
+      resumeFileSize: 12,
+      resumeMimeType: "application/pdf",
+    });
+
+    await request(createTestApp())
+      .post("/extension/resume-download")
+      .send({
+        ...downloadPayload,
+        idempotencyKey: "cgg:application-1",
+        sourceEvent: "cgg_autobid_submitted",
+        resumeFilename: "Steven_Atkins_Resume.pdf",
+        resumeFile: {
+          filename: "Steven_Atkins_Resume.pdf",
+          mimeType: "application/pdf",
+          base64: "JVBERi0xLjc=",
+        },
+        resumeJson: { name: "Steven Atkins" },
+      })
+      .expect(201);
+
+    const operation = mocks.tailoredResumeEvent.upsert.mock.calls[0]![0];
+    expect(operation.create).toMatchObject({
+      idempotencyKey: "cgg:application-1",
+      sourceEvent: "cgg_autobid_submitted",
+      status: "TAILORED",
+      resumeMimeType: "application/pdf",
+      resumeJson: { name: "Steven Atkins" },
+    });
+
+    mocks.tailoredResumeEvent.findUnique
+      .mockReset()
+      .mockResolvedValueOnce({ id: "event-1", status: "TAILORED" })
+      .mockResolvedValueOnce({ id: "event-1", status: "APPLIED" });
+    mocks.tailoredResumeEvent.updateMany.mockResolvedValue({ count: 1 });
+
+    const applied = await request(createTestApp())
+      .post("/extension/application-submitted")
+      .send({
+        idempotencyKey: "cgg:application-1",
+        jobUrl: downloadPayload.jobUrl,
+        companyName: downloadPayload.companyName,
+        jobTitle: downloadPayload.jobTitle,
+        appliedAt: "2026-11-09T20:00:00.000Z",
+      })
+      .expect(200);
+
+    expect(applied.body).toMatchObject({
+      matched: true,
+      updated: true,
+      eventId: "event-1",
+      status: "APPLIED",
+    });
+  });
+
   it("updates and returns the canonical exact-URL winner after a concurrent unique conflict", async () => {
     const originalAppliedAt = new Date("2026-09-14T12:00:00.000Z");
     const updatedWinner = {

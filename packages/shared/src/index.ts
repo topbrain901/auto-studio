@@ -11,6 +11,19 @@ export const authUserSchema = z.object({
 });
 export type AuthUser = z.infer<typeof authUserSchema>;
 
+export const profileSummarySchema = authUserSchema.pick({
+  id: true,
+  email: true,
+  displayName: true,
+  role: true,
+});
+export type ProfileSummary = z.infer<typeof profileSummarySchema>;
+
+export const profileSelectionQuerySchema = z.object({
+  profileIds: z.string().trim().optional(),
+});
+export type ProfileSelectionQuery = z.infer<typeof profileSelectionQuerySchema>;
+
 export const registerSchema = z.object({
   email: z.string().email(),
   password: z.string().min(8),
@@ -29,6 +42,7 @@ export const sourceEventSchema = z.enum([
   "tailored_resume_redownloaded",
   "tailored_resume_confirmed",
   "jerry_tailored_resume",
+  "cgg_autobid_submitted",
   "manual_entry",
 ]);
 export type SourceEvent = z.infer<typeof sourceEventSchema>;
@@ -159,6 +173,7 @@ export const progressBoardEventSchema = z.object({
   jobUrl: z.string(),
   appliedAt: z.string().datetime().nullable(),
   statusUpdatedAt: z.string().datetime().nullable(),
+  owner: profileSummarySchema,
 });
 export type ProgressBoardEventDto = z.infer<typeof progressBoardEventSchema>;
 
@@ -175,6 +190,7 @@ export type ProgressBoardItemDto = z.infer<typeof progressBoardItemSchema>;
 export const progressBoardResponseSchema = z.object({
   stages: z.array(progressStageSchema),
   items: z.array(progressBoardItemSchema),
+  readOnly: z.boolean(),
   pagination: z.record(z.string(), z.object({
     page: z.number().int().positive(),
     pageSize: z.number().int().positive(),
@@ -209,6 +225,7 @@ export const progressBoardQuerySchema = z.object({
   q: z.string().trim().max(240).optional().default(""),
   page: z.coerce.number().int().positive().optional().default(1),
   pageSize: z.coerce.number().int().positive().max(50).optional().default(8),
+  profileIds: z.string().trim().optional(),
 });
 export type ProgressBoardQuery = z.infer<typeof progressBoardQuerySchema>;
 
@@ -276,6 +293,7 @@ export type UpdateApplicationEventInput = z.infer<typeof updateApplicationEventS
 export const calendarRangeQuerySchema = z.object({
   start: z.string().datetime(),
   end: z.string().datetime(),
+  profileIds: z.string().trim().optional(),
 }).refine((input) => new Date(input.end) > new Date(input.start), {
   message: "Calendar range end must be after start.",
   path: ["end"],
@@ -295,6 +313,7 @@ export const calendarEventSchema = z.object({
   notes: z.string().nullable(),
   applicationId: z.string(),
   applicationLabel: z.string(),
+  owner: profileSummarySchema,
 });
 export type CalendarEventDto = z.infer<typeof calendarEventSchema>;
 
@@ -398,6 +417,7 @@ export const resumeEventQuerySchema = z.object({
   title: z.string().optional(),
   jobUrl: z.string().optional(),
   keyword: z.string().optional(),
+  sourceEvent: sourceEventSchema.optional(),
   status: applicationStatusSchema.optional(),
   hasPhone: z.preprocess(
     (value) => value === "true" ? true : value === "false" ? false : value,
@@ -408,6 +428,7 @@ export const resumeEventQuerySchema = z.object({
   sort: z.enum(["newest", "oldest", "company", "title"]).optional().default("newest"),
   page: z.coerce.number().int().positive().optional().default(1),
   pageSize: z.coerce.number().int().positive().max(100).optional().default(20),
+  profileIds: z.string().trim().optional(),
 });
 export type ResumeEventQuery = z.infer<typeof resumeEventQuerySchema>;
 
@@ -480,6 +501,7 @@ export type SavedFilterInput = z.infer<typeof savedFilterSchema>;
 
 export type ResumeEventDto = {
   id: string;
+  owner: ProfileSummary;
   jobUrl: string;
   jobDescription: string;
   companyName: string;
