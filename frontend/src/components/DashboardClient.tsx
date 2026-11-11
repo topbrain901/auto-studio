@@ -124,16 +124,21 @@ function profileQuery(ids: string[], profiles: ProfileSummary[]) {
   return profiles.length > 0 && ids.length === profiles.length ? "all" : ids.join(",");
 }
 
-function storedProfileSelection(profiles: ProfileSummary[]) {
-  if (typeof window === "undefined") return profiles.map((profile) => profile.id);
+function storedProfileSelection(profiles: ProfileSummary[], currentUserId: string) {
+  const defaultSelection = profiles.some((profile) => profile.id === currentUserId)
+    ? [currentUserId]
+    : profiles.map((profile) => profile.id);
+  if (typeof window === "undefined") return defaultSelection;
   try {
-    const stored = JSON.parse(window.localStorage.getItem(PROFILE_SELECTION_KEY) || '"all"') as string[] | "all";
+    const saved = window.localStorage.getItem(PROFILE_SELECTION_KEY);
+    if (saved === null) return defaultSelection;
+    const stored = JSON.parse(saved) as string[] | "all";
     if (stored === "all") return profiles.map((profile) => profile.id);
     const validIds = new Set(profiles.map((profile) => profile.id));
     const selected = stored.filter((id) => validIds.has(id));
-    return selected.length ? selected : profiles.map((profile) => profile.id);
+    return selected.length ? selected : defaultSelection;
   } catch {
-    return profiles.map((profile) => profile.id);
+    return defaultSelection;
   }
 }
 
@@ -302,7 +307,7 @@ export function DashboardClient() {
         api.me(),
         api.profiles(),
       ]);
-      const nextSelection = storedProfileSelection(profileResult.profiles);
+      const nextSelection = storedProfileSelection(profileResult.profiles, me.user.id);
       const selected = profileQuery(nextSelection, profileResult.profiles);
       const scopedFilters = { ...nextFilters, profileIds: selected };
       const [nextStats, eventResult, filterResult, tokenResult] = await Promise.all([
