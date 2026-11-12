@@ -922,6 +922,46 @@ resumeEventsRouter.post("/extension/application-submitted", requireExtensionAuth
   }
 });
 
+resumeEventsRouter.post("/extension/application-removed", requireExtensionAuth, async (req, res, next) => {
+  try {
+    const eventId = String(req.body?.eventId ?? "").trim();
+    const idempotencyKey = String(req.body?.idempotencyKey ?? "").trim();
+    if (!eventId && !idempotencyKey) {
+      res.status(400).json({ error: "eventId or idempotencyKey is required." });
+      return;
+    }
+    const userId = req.user!.id;
+    const select = { id: true, sourceEvent: true, idempotencyKey: true } as const;
+    let event: { id: string; sourceEvent: string; idempotencyKey: string | null } | null = null;
+    if (eventId) {
+      event = await prisma.tailoredResumeEvent.findFirst({
+        where: { id: eventId, userId },
+        select,
+      });
+    }
+    if (!event && idempotencyKey) {
+      event = await prisma.tailoredResumeEvent.findUnique({
+        where: { userId_idempotencyKey: { userId, idempotencyKey } },
+        select,
+      });
+    }
+    if (!event) {
+      res.status(200).json({ deleted: false, reason: "not-found" });
+      return;
+    }
+    const owned = event.sourceEvent === "cgg_autobid_submitted"
+      || String(event.idempotencyKey || "").startsWith("cgg:");
+    if (!owned) {
+      res.status(200).json({ deleted: false, reason: "not-extension", eventId: event.id });
+      return;
+    }
+    await prisma.tailoredResumeEvent.delete({ where: { id: event.id } });
+    res.status(200).json({ deleted: true, eventId: event.id });
+  } catch (error) {
+    next(error);
+  }
+});
+
 resumeEventsRouter.patch("/resume-events/:id", requireAuth, async (req, res, next) => {
   try {
     const id = String(req.params.id || "");

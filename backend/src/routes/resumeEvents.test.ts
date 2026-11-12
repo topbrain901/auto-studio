@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => {
     update: vi.fn(),
     upsert: vi.fn(),
     updateMany: vi.fn(),
+    delete: vi.fn(),
   };
   const transaction = vi.fn();
   const queryRaw = vi.fn();
@@ -581,5 +582,73 @@ describe("extension resume status lifecycle", () => {
       "filename*=UTF-8''Acme_Senior%20Engineer_Jared%20Michael%20Blatt.pdf",
     );
     expect(response.headers["content-disposition"]).not.toContain("%2520");
+  });
+});
+
+describe("extension application removal", () => {
+  it("deletes the extension's application and the board card that hangs off it", async () => {
+    mocks.tailoredResumeEvent.findFirst.mockResolvedValue({
+      id: "event-1",
+      sourceEvent: "cgg_autobid_submitted",
+      idempotencyKey: "cgg:abc",
+    });
+    mocks.tailoredResumeEvent.delete.mockResolvedValue({ id: "event-1" });
+
+    const response = await request(createTestApp())
+      .post("/extension/application-removed")
+      .send({ eventId: "event-1", idempotencyKey: "cgg:abc" })
+      .expect(200);
+
+    expect(response.body).toEqual({ deleted: true, eventId: "event-1" });
+    expect(mocks.tailoredResumeEvent.delete).toHaveBeenCalledWith({ where: { id: "event-1" } });
+  });
+
+  it("finds the application by its idempotency key when the stored id is missing", async () => {
+    mocks.tailoredResumeEvent.findUnique.mockResolvedValue({
+      id: "event-2",
+      sourceEvent: "cgg_autobid_submitted",
+      idempotencyKey: "cgg:def",
+    });
+    mocks.tailoredResumeEvent.delete.mockResolvedValue({ id: "event-2" });
+
+    const response = await request(createTestApp())
+      .post("/extension/application-removed")
+      .send({ idempotencyKey: "cgg:def" })
+      .expect(200);
+
+    expect(response.body.deleted).toBe(true);
+    expect(mocks.tailoredResumeEvent.findUnique).toHaveBeenCalledWith({
+      where: { userId_idempotencyKey: { userId: "user-1", idempotencyKey: "cgg:def" } },
+      select: { id: true, sourceEvent: true, idempotencyKey: true },
+    });
+  });
+
+  it("does not delete a resume the extension did not create", async () => {
+    mocks.tailoredResumeEvent.findFirst.mockResolvedValue({
+      id: "event-3",
+      sourceEvent: "jerry_tailored_resume",
+      idempotencyKey: "jerry:1",
+    });
+
+    const response = await request(createTestApp())
+      .post("/extension/application-removed")
+      .send({ eventId: "event-3" })
+      .expect(200);
+
+    expect(response.body).toEqual({ deleted: false, reason: "not-extension", eventId: "event-3" });
+    expect(mocks.tailoredResumeEvent.delete).not.toHaveBeenCalled();
+  });
+
+  it("reports a missing application instead of failing the status change", async () => {
+    mocks.tailoredResumeEvent.findFirst.mockResolvedValue(null);
+    mocks.tailoredResumeEvent.findUnique.mockResolvedValue(null);
+
+    const response = await request(createTestApp())
+      .post("/extension/application-removed")
+      .send({ eventId: "gone", idempotencyKey: "cgg:gone" })
+      .expect(200);
+
+    expect(response.body).toEqual({ deleted: false, reason: "not-found" });
+    expect(mocks.tailoredResumeEvent.delete).not.toHaveBeenCalled();
   });
 });
