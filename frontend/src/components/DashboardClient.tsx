@@ -828,16 +828,28 @@ function parseActivityDate(dateKey: string) {
   return new Date(Date.UTC(Number(year), Number(month) - 1, Number(day)));
 }
 
-function formatActivityDate(dateKey: string, includeYear = false) {
+function activityDateParts(dateKey: string) {
+  const date = parseActivityDate(dateKey);
+  const format = (options: Intl.DateTimeFormatOptions) =>
+    new Intl.DateTimeFormat(undefined, { ...options, timeZone: "UTC" }).format(date);
+  return {
+    month: format({ month: "short" }),
+    day: format({ day: "numeric" }),
+    weekday: format({ weekday: "short" }),
+  };
+}
+
+function activityLongLabel(dateKey: string) {
   return new Intl.DateTimeFormat(undefined, {
-    month: "short",
+    weekday: "long",
+    month: "long",
     day: "numeric",
-    year: includeYear ? "numeric" : undefined,
+    year: "numeric",
     timeZone: "UTC",
   }).format(parseActivityDate(dateKey));
 }
 
-function formatActivityWeek(dateKey: string) {
+function activityWeekParts(dateKey: string) {
   const start = parseActivityDate(dateKey);
   const end = new Date(start);
   end.setUTCDate(end.getUTCDate() + 6);
@@ -847,7 +859,15 @@ function formatActivityWeek(dateKey: string) {
     day: "numeric",
     timeZone: "UTC",
   }).format(end);
-  return `${startLabel}–${endLabel}`;
+  return { start: startLabel, end: `– ${endLabel}` };
+}
+
+function shareOfTotal(count: number, total: number) {
+  if (!total || count <= 0) return "0%";
+  const pct = (count / total) * 100;
+  if (pct < 1) return "<1%";
+  if (pct < 10) return `${pct.toFixed(1)}%`;
+  return `${Math.round(pct)}%`;
 }
 
 function activityAxisMax(value: number) {
@@ -871,30 +891,48 @@ function Overview({
   canEdit: boolean;
 }) {
   const [activityView, setActivityView] = useState<"daily" | "weekly">("daily");
+  const [hoveredActivity, setHoveredActivity] = useState<string | null>(null);
   if (!stats) return <p className="muted">No dashboard data yet.</p>;
 
   const phoneRate = stats.totalEvents ? Math.round((stats.withRecruiterPhone / stats.totalEvents) * 100) : 0;
   const activeInterviews = stats.statusCounts.SCREENING + stats.statusCounts.HR_CALL + stats.statusCounts.TECHNICAL + stats.statusCounts.FINAL;
   const activityRows = activityView === "daily"
-    ? stats.dailyActivity.map((row) => ({
-      key: row.day,
-      label: formatActivityDate(row.day),
-      fullLabel: formatActivityDate(row.day, true),
-      count: row.count,
-    }))
-    : stats.weeklyActivity.map((row) => ({
-      key: row.week,
-      label: formatActivityWeek(row.week),
-      fullLabel: `Week of ${formatActivityDate(row.week, true)}`,
-      count: row.count,
-    }));
+    ? stats.dailyActivity.map((row, index, all) => {
+      const parts = activityDateParts(row.day);
+      const previous = all[index - 1];
+      const previousMonth = previous ? activityDateParts(previous.day).month : "";
+      const showMonth = parts.month !== previousMonth;
+      return {
+        key: row.day,
+        count: row.count,
+        fullLabel: activityLongLabel(row.day),
+        primary: parts.day,
+        secondary: showMonth ? parts.month : parts.weekday,
+        secondaryIsMonth: showMonth,
+      };
+    })
+    : stats.weeklyActivity.map((row) => {
+      const parts = activityWeekParts(row.week);
+      return {
+        key: row.week,
+        count: row.count,
+        fullLabel: `Week of ${activityLongLabel(row.week)}`,
+        primary: parts.start,
+        secondary: parts.end,
+        secondaryIsMonth: false,
+      };
+    });
   const maxActivity = Math.max(1, ...activityRows.map((row) => row.count));
   const axisMax = activityAxisMax(maxActivity);
-  const axisTicks = Array.from({ length: 5 }, (_, index) => axisMax - (axisMax / 4) * index);
+  const axisTicks = Array.from({ length: 5 }, (_, index) => Math.round(axisMax - (axisMax / 4) * index));
   const activityTotal = activityRows.reduce((sum, row) => sum + row.count, 0);
   const activityAverage = activityRows.length ? activityTotal / activityRows.length : 0;
-  const maxCompany = Math.max(1, ...stats.topCompanies.map((row) => row.count));
-  const maxTitle = Math.max(1, ...stats.topTitles.map((row) => row.count));
+  const hoveredRow = activityRows.find((row) => row.key === hoveredActivity) ?? null;
+  const peakRow = activityRows.reduce<(typeof activityRows)[number] | null>(
+    (best, row) => (!best || row.count >= best.count ? row : best),
+    null,
+  );
+  const focusRow = hoveredRow ?? (peakRow && peakRow.count > 0 ? peakRow : null);
   const strongestDay = stats.dailyActivity.reduce<(typeof stats.dailyActivity)[number] | null>(
     (best, row) => (!best || row.count > best.count ? row : best),
     null,
@@ -933,141 +971,166 @@ function Overview({
         <Kpi label="Offers" value={stats.statusCounts.OFFER} hint="All-time offers" icon="check" tone="green" />
       </div>
 
-      <div className="overview-grid">
-        <div className="stack">
-          <section className="panel activity-card">
-            <div className="card-head">
+      <section className="panel activity-card">
+        <div className="card-head">
+          <div>
+            <h3>Tracked role activity</h3>
+            <span className="card-subtitle">Every {activityView === "daily" ? "day" : "week"} in the range, with the count on the bar.</span>
+          </div>
+          <div className="segmented-control" aria-label="Activity range">
+            <button
+              className={activityView === "daily" ? "active" : ""}
+              type="button"
+              onClick={() => {
+                setActivityView("daily");
+                setHoveredActivity(null);
+              }}
+            >
+              30 days
+            </button>
+            <button
+              className={activityView === "weekly" ? "active" : ""}
+              type="button"
+              onClick={() => {
+                setActivityView("weekly");
+                setHoveredActivity(null);
+              }}
+            >
+              12 weeks
+            </button>
+          </div>
+        </div>
+        {activityRows.some((row) => row.count > 0) ? (
+          <>
+            <div className="activity-summary" aria-label="Activity summary">
               <div>
-                <h3>Tracked role activity</h3>
-                <span className="card-subtitle">See how consistently you’re building your pipeline.</span>
+                <span>Total</span>
+                <strong>{activityTotal.toLocaleString()}</strong>
               </div>
-              <div className="segmented-control" aria-label="Activity range">
-                <button className={activityView === "daily" ? "active" : ""} type="button" onClick={() => setActivityView("daily")}>30 days</button>
-                <button className={activityView === "weekly" ? "active" : ""} type="button" onClick={() => setActivityView("weekly")}>12 weeks</button>
+              <div>
+                <span>Average</span>
+                <strong>{activityAverage.toFixed(1)}</strong>
+                <small>per {activityView === "daily" ? "day" : "week"}</small>
+              </div>
+              <div>
+                <span>Peak</span>
+                <strong>{maxActivity.toLocaleString()}</strong>
               </div>
             </div>
-            {activityRows.some((row) => row.count > 0) ? (
-              <>
-                <div className="activity-summary" aria-label="Activity summary">
-                  <span><strong>{activityTotal.toLocaleString()}</strong> total</span>
-                  <span><strong>{activityAverage.toFixed(1)}</strong> per {activityView === "daily" ? "day" : "week"}</span>
-                  <span><strong>{maxActivity.toLocaleString()}</strong> peak</span>
-                </div>
-                <div className="activity-chart">
-                  <div className="activity-y-axis" aria-hidden="true">
-                    {axisTicks.map((tick) => <span key={tick}>{tick.toLocaleString()}</span>)}
-                  </div>
-                  <div className="bars-scroll">
-                    <div className={`bars ${activityView === "daily" ? "daily-bars" : ""}`} role="img" aria-label={`${activityTotal} roles tracked over the last ${activityRows.length} ${activityView === "daily" ? "days" : "weeks"}`}>
-                      {activityRows.map((row, index) => (
-                        <div
-                          className={`bar-col${row.count === maxActivity ? " is-peak" : ""}`}
-                          key={row.key}
-                          title={`${row.fullLabel}: ${row.count} roles tracked`}
-                        >
-                          <span className="bar-plot">
-                            {row.count > 0 ? <span className="bar-value">{row.count}</span> : null}
-                            <span
-                              className={`bar${row.count === 0 ? " is-zero" : ""}`}
-                              style={{ height: `${(row.count / axisMax) * 100}%` }}
-                            />
-                          </span>
-                          <span className="bar-label">
-                            {activityView === "weekly" || index % 5 === 0 || index === activityRows.length - 1 ? row.label : ""}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              </>
-            ) : (
-              <p className="empty">No roles tracked in this period yet.</p>
-            )}
-          </section>
-
-          <section className="panel recent-card">
-            <div className="card-head">
-              <div>
-                <h3>Recent tracked roles</h3>
-                <span className="card-subtitle">Your latest synced opportunities.</span>
-              </div>
-              <button className="text-button" type="button" onClick={openHistory}>View all <AppIcon name="arrow" size={14} /></button>
-            </div>
-            <div className="recent-list">
-              {stats.recentEvents.slice(0, 6).map((event) => {
-                const company = event.companyName || event.extractedCompanyName || "Unknown";
-                const title = event.jobTitle || event.extractedJobTitle || "Unknown role";
-                return (
-                  <button className="recent-item" type="button" key={event.id} onClick={openHistory}>
-                    <span className="company-mark">{company.slice(0, 2).toUpperCase()}</span>
-                    <span className="recent-copy">
-                      <strong>{title}</strong>
-                      <span>{company}</span>
-                    </span>
-                    <span className={`badge ${STATUS_CLASS[event.status]}`}>{STATUS_LABELS[event.status]}</span>
-                    <span className="recent-date">{formatRelativeDate(event.createdAt)}</span>
-                    <AppIcon name="arrow" size={15} />
-                  </button>
-                );
-              })}
-              {!stats.recentEvents.length ? (
-                <div className="friendly-empty">
-                  <span className="empty-icon"><AppIcon name="briefcase" size={22} /></span>
-                  <strong>No tracked roles yet</strong>
-                  <span>Your latest tailored and applied roles will appear here.</span>
-                </div>
+            <p className="activity-focus">
+              {focusRow ? (
+                <>
+                  <strong>{focusRow.count.toLocaleString()}</strong>
+                  {" "}
+                  {focusRow.count === 1 ? "role" : "roles"}
+                  {" · "}
+                  {hoveredRow ? focusRow.fullLabel : `Peak · ${focusRow.fullLabel}`}
+                </>
               ) : null}
+            </p>
+            <div className="activity-chart">
+              <div className="activity-y-axis" aria-hidden="true">
+                {axisTicks.map((tick) => <span key={tick}>{tick.toLocaleString()}</span>)}
+              </div>
+              <div className="activity-scroll">
+                <div
+                  className={`activity-bars ${activityView}`}
+                  role="list"
+                  aria-label={`${activityTotal} roles tracked over the last ${activityRows.length} ${activityView === "daily" ? "days" : "weeks"}`}
+                  onMouseLeave={() => setHoveredActivity(null)}
+                >
+                  {activityRows.map((row) => (
+                    <div
+                      className={`activity-col${row.count === maxActivity && row.count > 0 ? " is-peak" : ""}${row.count === 0 ? " is-zero" : ""}${hoveredRow?.key === row.key ? " is-hot" : ""}`}
+                      key={row.key}
+                      role="listitem"
+                      aria-label={`${row.fullLabel}: ${row.count} roles`}
+                      onMouseEnter={() => setHoveredActivity(row.key)}
+                    >
+                      <span className="activity-plot">
+                        <span className="activity-bar-slot">
+                          <span
+                            className="activity-bar"
+                            style={row.count > 0 ? { height: `${(row.count / axisMax) * 100}%` } : undefined}
+                          >
+                            {row.count > 0 ? <span className="activity-count">{row.count.toLocaleString()}</span> : null}
+                          </span>
+                        </span>
+                      </span>
+                      <span className="activity-xlabel">
+                        <span className="activity-xlabel-primary">{row.primary}</span>
+                        <span className={`activity-xlabel-secondary${row.secondaryIsMonth ? " is-month" : ""}`}>{row.secondary}</span>
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
             </div>
-          </section>
-        </div>
+          </>
+        ) : (
+          <p className="empty">No roles tracked in this period yet.</p>
+        )}
+      </section>
 
-        <div className="stack overview-side">
-          <section className="panel snapshot-card">
-            <div className="card-head">
-              <div>
-                <h3>Job search snapshot</h3>
-                <span className="card-subtitle">A quick read on your progress.</span>
-              </div>
-              <span className="snapshot-icon"><AppIcon name="sparkles" size={18} /></span>
+      <div className="overview-detail">
+        <section className="panel snapshot-card">
+          <div className="card-head">
+            <div>
+              <h3>Job search snapshot</h3>
+              <span className="card-subtitle">A quick read on your progress.</span>
             </div>
-            <div className="snapshot-list">
-              <div className="snapshot-row">
-                <span className="snapshot-row-icon blue"><AppIcon name="target" size={17} /></span>
-                <span><strong>{stats.totalEvents.toLocaleString()}</strong><small>Total roles tracked</small></span>
-              </div>
-              <div className="snapshot-row">
-                <span className="snapshot-row-icon green"><AppIcon name="phone" size={17} /></span>
-                <span><strong>{phoneRate}%</strong><small>Include recruiter contact details</small></span>
-              </div>
-              <div className="snapshot-row">
-                <span className="snapshot-row-icon violet"><AppIcon name="clock" size={17} /></span>
-                <span><strong>{strongestDay?.count ?? 0}</strong><small>Applications on your strongest recent day</small></span>
-              </div>
+            <span className="snapshot-icon"><AppIcon name="sparkles" size={18} /></span>
+          </div>
+          <div className="snapshot-list">
+            <div className="snapshot-row">
+              <span className="snapshot-row-icon blue"><AppIcon name="target" size={17} /></span>
+              <span><strong>{stats.totalEvents.toLocaleString()}</strong><small>Total roles tracked</small></span>
             </div>
-          </section>
+            <div className="snapshot-row">
+              <span className="snapshot-row-icon green"><AppIcon name="phone" size={17} /></span>
+              <span><strong>{phoneRate}%</strong><small>Include recruiter contact details</small></span>
+            </div>
+            <div className="snapshot-row">
+              <span className="snapshot-row-icon violet"><AppIcon name="clock" size={17} /></span>
+              <span><strong>{strongestDay?.count ?? 0}</strong><small>Applications on your strongest recent day</small></span>
+            </div>
+          </div>
+        </section>
 
-          <PipelineCard statusCounts={stats.statusCounts} />
-
-          <section className="panel leaderboard-card">
-            <div className="card-head">
-              <div>
-                <h3>Where you’re applying</h3>
-                <span className="card-subtitle">Your most frequent companies and roles.</span>
-              </div>
+        <section className="panel leaderboard-card">
+          <div className="card-head">
+            <div>
+              <h3>Where you’re applying</h3>
+              <span className="card-subtitle">Rank, share of your search, latest activity, and current status.</span>
             </div>
-            <div className="leaderboard-grid">
-              <div>
-                <span className="mini-heading">Top companies</span>
-                <RankCard title="Top companies" rows={stats.topCompanies.map((row) => [row.companyName, row.count] as [string, number])} max={maxCompany} embedded />
-              </div>
-              <div>
-                <span className="mini-heading">Top roles</span>
-                <RankCard title="Top titles" rows={stats.topTitles.map((row) => [row.jobTitle, row.count] as [string, number])} max={maxTitle} embedded />
-              </div>
-            </div>
-          </section>
-        </div>
+          </div>
+          <div className="leaderboard-grid">
+            <LeaderboardColumn
+              heading="Top companies"
+              tone="companies"
+              distinct={stats.distinctCompanies}
+              total={stats.totalEvents}
+              rows={stats.topCompanies.map((row) => ({
+                label: row.companyName,
+                count: row.count,
+                lastActivityAt: row.lastActivityAt,
+                statusCounts: row.statusCounts,
+              }))}
+            />
+            <LeaderboardColumn
+              heading="Top roles"
+              tone="roles"
+              distinct={stats.distinctTitles}
+              total={stats.totalEvents}
+              rows={stats.topTitles.map((row) => ({
+                label: row.jobTitle,
+                count: row.count,
+                lastActivityAt: row.lastActivityAt,
+                statusCounts: row.statusCounts,
+              }))}
+            />
+          </div>
+        </section>
       </div>
     </div>
   );
@@ -1148,63 +1211,73 @@ function ConfirmDeleteModal({
   );
 }
 
-function PipelineCard({ statusCounts }: { statusCounts: Record<ApplicationStatus, number> }) {
-  const max = Math.max(1, ...APPLICATION_STATUSES.map((status) => statusCounts[status]));
-  const total = APPLICATION_STATUSES.reduce((sum, status) => sum + statusCounts[status], 0);
-  return (
-    <section className="panel pipeline-card">
-      <div className="card-head">
-        <div>
-          <h3>Tracked role pipeline</h3>
-          <span className="card-subtitle">Tailored resumes and submitted applications by current status.</span>
-        </div>
-        <span className="pipeline-total">{total.toLocaleString()} total</span>
-      </div>
-      <div className="rank-list">
-        {APPLICATION_STATUSES.map((status) => (
-          <div className="rank-row" key={status}>
-            <span className="rank-name">
-              <span className={`badge ${STATUS_CLASS[status]}`}>{STATUS_LABELS[status]}</span>
-            </span>
-            <span className="mono">{statusCounts[status]}</span>
-            <span className="rank-bar">
-              <i className={STATUS_CLASS[status]} style={{ width: `${(statusCounts[status] / max) * 100}%` }} />
-            </span>
-          </div>
-        ))}
-      </div>
-    </section>
-  );
-}
-
-function RankCard({ title, rows, max, embedded = false }: { title: string; rows: Array<[string, number]>; max: number; embedded?: boolean }) {
-  const content = (
-      <div className="rank-list">
-        {rows.length ? (
-          rows.slice(0, 5).map(([label, count]) => (
-            <div className="rank-row" key={label}>
-              <span className="rank-name">{label || "Unknown"}</span>
-              <span className="mono">{count}</span>
-              <span className="rank-bar">
-                <i style={{ width: `${(count / max) * 100}%` }} />
-              </span>
-            </div>
-          ))
-        ) : (
-          <p className="empty">No data yet.</p>
-        )}
-      </div>
-  );
-
-  if (embedded) return content;
+function LeaderboardColumn({
+  heading,
+  tone,
+  distinct,
+  rows,
+  total,
+}: {
+  heading: string;
+  tone: "companies" | "roles";
+  distinct: number;
+  rows: Array<{
+    label: string;
+    count: number;
+    lastActivityAt: string;
+    statusCounts: Partial<Record<ApplicationStatus, number>>;
+  }>;
+  total: number;
+}) {
+  const max = Math.max(1, ...rows.map((row) => row.count));
+  const scopeLabel = distinct > rows.length ? `Showing ${rows.length} of ${distinct}` : `${distinct} total`;
 
   return (
-    <section className="panel">
-      <div className="card-head">
-        <h3>{title}</h3>
+    <div className={`leader-col ${tone}`}>
+      <div className="leader-col-head">
+        <span className="mini-heading">{heading}</span>
+        <span className="leader-col-meta">{rows.length ? scopeLabel : "None yet"}</span>
       </div>
-      {content}
-    </section>
+      {rows.length ? (
+        <ol className="leader-list">
+          {rows.map((row, index) => {
+            const pills = APPLICATION_STATUSES.flatMap((status) => {
+              const count = row.statusCounts[status] ?? 0;
+              return count > 0 ? [{ status, count }] : [];
+            });
+            return (
+              <li className="leader-row" key={row.label}>
+                <span className="leader-rank">{index + 1}</span>
+                <div className="leader-main">
+                  <div className="leader-title-line">
+                    <strong className="leader-name">{row.label}</strong>
+                    <span className="leader-count">{row.count.toLocaleString()}</span>
+                  </div>
+                  <span className="leader-bar" aria-hidden="true">
+                    <i style={{ width: `${(row.count / max) * 100}%` }} />
+                  </span>
+                  <div className="leader-meta">
+                    <span>{shareOfTotal(row.count, total)} of all tracked roles</span>
+                    {row.lastActivityAt ? <span>Last activity {formatRelativeDate(row.lastActivityAt)}</span> : null}
+                  </div>
+                  {pills.length ? (
+                    <div className="leader-statuses">
+                      {pills.map((pill) => (
+                        <span className={`badge ${STATUS_CLASS[pill.status]}`} key={pill.status}>
+                          {STATUS_LABELS[pill.status]} {pill.count}
+                        </span>
+                      ))}
+                    </div>
+                  ) : null}
+                </div>
+              </li>
+            );
+          })}
+        </ol>
+      ) : (
+        <p className="empty">No data yet.</p>
+      )}
+    </div>
   );
 }
 

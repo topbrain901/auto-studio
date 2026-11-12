@@ -544,8 +544,20 @@ export type DashboardStatsDto = {
   avgPerDay: number;
   withRecruiterPhone: number;
   statusCounts: Record<ApplicationStatus, number>;
-  topCompanies: Array<{ companyName: string; count: number }>;
-  topTitles: Array<{ jobTitle: string; count: number }>;
+  distinctCompanies: number;
+  distinctTitles: number;
+  topCompanies: Array<{
+    companyName: string;
+    count: number;
+    lastActivityAt: string;
+    statusCounts: Partial<Record<ApplicationStatus, number>>;
+  }>;
+  topTitles: Array<{
+    jobTitle: string;
+    count: number;
+    lastActivityAt: string;
+    statusCounts: Partial<Record<ApplicationStatus, number>>;
+  }>;
   dailyActivity: Array<{ day: string; count: number }>;
   weeklyActivity: Array<{ week: string; count: number }>;
   recentEvents: ResumeEventDto[];

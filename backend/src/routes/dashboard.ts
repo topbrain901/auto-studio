@@ -18,6 +18,55 @@ import { resolveProfileScope } from "../utils/profileScope.js";
 
 export const dashboardRouter = Router();
 const DASHBOARD_TIME_ZONE = "America/New_York";
+const TOP_LIST_LIMIT = 10;
+
+type StatusGroup = {
+  status: ApplicationStatus;
+  _count: { _all: number };
+  _max: { createdAt: Date | null };
+};
+
+function rankStatusGroups<T extends StatusGroup>(rows: T[], labelOf: (row: T) => string) {
+  const buckets = new Map<
+    string,
+    {
+      count: number;
+      lastActivityAt: Date | null;
+      statusCounts: Partial<Record<ApplicationStatus, number>>;
+    }
+  >();
+
+  for (const row of rows) {
+    const label = labelOf(row).trim();
+    if (!label) continue;
+    const bucket = buckets.get(label) ?? {
+      count: 0,
+      lastActivityAt: null,
+      statusCounts: {},
+    };
+    bucket.count += row._count._all;
+    bucket.statusCounts[row.status] = (bucket.statusCounts[row.status] ?? 0) + row._count._all;
+    const seenAt = row._max.createdAt;
+    if (seenAt && (!bucket.lastActivityAt || seenAt > bucket.lastActivityAt)) {
+      bucket.lastActivityAt = seenAt;
+    }
+    buckets.set(label, bucket);
+  }
+
+  const ranked = [...buckets.entries()].sort(
+    (left, right) => right[1].count - left[1].count || left[0].localeCompare(right[0]),
+  );
+
+  return {
+    total: ranked.length,
+    rows: ranked.slice(0, TOP_LIST_LIMIT).map(([label, bucket]) => ({
+      label,
+      count: bucket.count,
+      lastActivityAt: bucket.lastActivityAt?.toISOString() ?? "",
+      statusCounts: bucket.statusCounts,
+    })),
+  };
+}
 
 dashboardRouter.get("/stats", requireAuth, async (req, res, next) => {
   try {
@@ -47,8 +96,8 @@ dashboardRouter.get("/stats", requireAuth, async (req, res, next) => {
       withRecruiterPhone,
       statusRows,
       recentEvents,
-      topCompanies,
-      topTitles,
+      companyGroups,
+      titleGroups,
       activityEvents,
     ] =
       await Promise.all([
@@ -69,18 +118,16 @@ dashboardRouter.get("/stats", requireAuth, async (req, res, next) => {
           select: resumeEventDtoSelect,
         }),
         prisma.tailoredResumeEvent.groupBy({
-          by: ["companyName"],
+          by: ["companyName", "status"],
           where: { ...scope, companyName: { not: "" } },
-          _count: { companyName: true },
-          orderBy: { _count: { companyName: "desc" } },
-          take: 8,
+          _count: { _all: true },
+          _max: { createdAt: true },
         }),
         prisma.tailoredResumeEvent.groupBy({
-          by: ["jobTitle"],
+          by: ["jobTitle", "status"],
           where: { ...scope, jobTitle: { not: "" } },
-          _count: { jobTitle: true },
-          orderBy: { _count: { jobTitle: "desc" } },
-          take: 8,
+          _count: { _all: true },
+          _max: { createdAt: true },
         }),
         // Use Prisma instead of unqualified raw SQL so activity reads from the
         // same configured PostgreSQL schema as the rest of the dashboard.
@@ -116,6 +163,8 @@ dashboardRouter.get("/stats", requireAuth, async (req, res, next) => {
       return { week: key, count: weeklyCountByKey.get(key) ?? 0 };
     });
     const avgPerDay = Math.round((dailyActivity.reduce((sum, row) => sum + row.count, 0) / DAILY_WINDOW_DAYS) * 10) / 10;
+    const companies = rankStatusGroups(companyGroups, (row) => row.companyName);
+    const titles = rankStatusGroups(titleGroups, (row) => row.jobTitle);
 
     res.json({
       totalEvents,
@@ -127,13 +176,19 @@ dashboardRouter.get("/stats", requireAuth, async (req, res, next) => {
       statusCounts,
       dailyActivity,
       recentEvents: recentEvents.map(toResumeEventDto),
-      topCompanies: topCompanies.map((row) => ({
-        companyName: row.companyName,
-        count: row._count.companyName,
+      distinctCompanies: companies.total,
+      distinctTitles: titles.total,
+      topCompanies: companies.rows.map((row) => ({
+        companyName: row.label,
+        count: row.count,
+        lastActivityAt: row.lastActivityAt,
+        statusCounts: row.statusCounts,
       })),
-      topTitles: topTitles.map((row) => ({
-        jobTitle: row.jobTitle,
-        count: row._count.jobTitle,
+      topTitles: titles.rows.map((row) => ({
+        jobTitle: row.label,
+        count: row.count,
+        lastActivityAt: row.lastActivityAt,
+        statusCounts: row.statusCounts,
       })),
       weeklyActivity,
     });
