@@ -207,8 +207,28 @@ export async function downloadResumeEventFile(id: string) {
 
   return {
     blob: await response.blob(),
-    filename: filenameFromContentDisposition(response.headers.get("Content-Disposition")) || "resume.docx",
+    filename: filenameFromContentDisposition(response.headers.get("Content-Disposition")),
   };
+}
+
+export function resumeDownloadFilename(options: {
+  headerFilename: string;
+  blobType: string;
+  storedFilename: string;
+  storedMimeType: string | null;
+}) {
+  const type = (options.blobType || options.storedMimeType || "").split(";")[0]!.trim().toLowerCase();
+  const extension = type === "application/pdf"
+    ? "pdf"
+    : type === "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+      ? "docx"
+      : "";
+  const candidate = options.headerFilename.trim()
+    || options.storedFilename.trim()
+    || (extension === "pdf" ? "resume.pdf" : "resume.docx");
+  if (!extension) return candidate;
+  const base = candidate.replace(/\.(?:pdf|docx)$/i, "").trim() || "resume";
+  return `${base}.${extension}`;
 }
 
 export async function login(email: string, password: string) {
@@ -244,6 +264,11 @@ export function queryString(filters: Partial<ResumeEventQuery>) {
 
 export const api = {
   me: () => apiFetch<{ user: AuthUser }>("/auth/me"),
+  updateInterviewPrompt: (interviewPrompt: string) =>
+    apiFetch<{ user: AuthUser }>("/auth/interview-prompt", {
+      method: "PATCH",
+      body: JSON.stringify({ interviewPrompt }),
+    }),
   profiles: () => apiFetch<{ profiles: ProfileSummary[] }>("/profiles"),
   stats: (profileIds = "all") =>
     apiFetch<DashboardStatsDto>(`/dashboard/stats?${queryString({ profileIds })}`),
@@ -253,6 +278,8 @@ export const api = {
     ),
   eventUrls: (filters: Partial<ResumeEventQuery>) =>
     apiFetch<{ urls: string[]; total: number }>(`/resume-events/urls?${queryString(filters)}`),
+  appliedCompanies: (filters: Partial<ResumeEventQuery>) =>
+    apiFetch<{ companies: string[]; total: number }>(`/resume-events/applied-companies?${queryString(filters)}`),
   event: (id: string) => apiFetch<{ event: ResumeEventDto }>(`/resume-events/${id}`),
   createManualEvent: (body: ManualResumeEventInput) =>
     apiFetch<{ event: ResumeEventDto }>("/resume-events", { method: "POST", body: JSON.stringify(body) }),

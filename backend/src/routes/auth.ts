@@ -1,5 +1,5 @@
 import { Router, type CookieOptions } from "express";
-import { loginSchema, registerSchema } from "@rorex/shared";
+import { loginSchema, registerSchema, updateInterviewPromptSchema } from "@rorex/shared";
 import { prisma } from "../db.js";
 import { hashPassword, verifyPassword } from "../auth/password.js";
 import { issueRefreshToken, revokeRefreshToken, rotateRefreshToken, signAccessToken } from "../auth/jwt.js";
@@ -17,11 +17,18 @@ export function refreshCookieOptions(isProduction = process.env.NODE_ENV === "pr
   };
 }
 
-function publicUser(user: { id: string; email: string; displayName: string | null; role: "user" | "admin" }) {
+function publicUser(user: {
+  id: string;
+  email: string;
+  displayName: string | null;
+  interviewPrompt: string;
+  role: "user" | "admin";
+}) {
   return {
     id: user.id,
     email: user.email,
     displayName: user.displayName,
+    interviewPrompt: user.interviewPrompt,
     role: user.role,
   };
 }
@@ -102,6 +109,19 @@ authRouter.post("/logout", async (req, res, next) => {
     await revokeRefreshToken(req.cookies?.[REFRESH_COOKIE] || "");
     res.clearCookie(REFRESH_COOKIE, refreshCookieOptions());
     res.status(204).send();
+  } catch (error) {
+    next(error);
+  }
+});
+
+authRouter.patch("/interview-prompt", requireAuth, async (req, res, next) => {
+  try {
+    const input = updateInterviewPromptSchema.parse(req.body);
+    const user = await prisma.user.update({
+      where: { id: req.user!.id },
+      data: { interviewPrompt: input.interviewPrompt },
+    });
+    res.json({ user: publicUser(user) });
   } catch (error) {
     next(error);
   }

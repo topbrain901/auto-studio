@@ -1,0 +1,1 @@
+ALTER TABLE "User" ADD COLUMN "interviewPrompt" TEXT NOT NULL DEFAULT '';

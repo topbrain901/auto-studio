@@ -1853,16 +1853,77 @@ label.field {
   font-weight: 600;
 }
 
-.job-url-link {
+.job-url-link,
+.job-title-link {
   display: block;
   overflow: hidden;
   color: var(--brand-strong);
+  font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.job-url-link:hover {
+.job-title-link.is-plain {
+  color: inherit;
+  font-weight: 500;
+}
+
+.job-url-link:hover,
+.job-title-link:hover {
   text-decoration: underline;
+}
+
+.job-title-link.is-plain:hover {
+  text-decoration: none;
+}
+
+.history-table {
+  table-layout: fixed;
+}
+
+.history-table .col-no { width: 46px; }
+.history-table .col-profile { width: 112px; }
+.history-table .col-company { width: 148px; }
+.history-table .col-status { width: 128px; }
+.history-table .col-source { width: 108px; }
+.history-table .col-board { width: 52px; text-align: center; }
+.history-table .col-when { width: 188px; }
+.history-table .col-actions { width: 340px; }
+
+.history-table td {
+  max-width: none;
+}
+
+.history-table .col-profile .profile-owner strong,
+.history-table .col-company .cell-main {
+  display: block;
+  overflow: hidden;
+  max-width: 100%;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.board-icon {
+  display: inline-flex;
+  vertical-align: middle;
+}
+
+.material-copy {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.material-copy-compact {
+  min-width: 0;
+  padding-inline: 7px;
+}
+
+.history-table .col-status,
+.history-table .col-source,
+.history-table .col-actions {
+  overflow: visible;
+  text-overflow: clip;
 }
 
 .cell-sub {

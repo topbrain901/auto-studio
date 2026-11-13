@@ -8,6 +8,7 @@ import {
   calendarRangeQuerySchema,
   createApplicationEventSchema,
   filterAppliedJobsSchema,
+  formatInterviewPack,
   isAppliedStatus,
   manualResumeEventSchema,
   normalizeCompanyIdentityKey,
@@ -19,6 +20,26 @@ import {
   resumeEventQuerySchema,
   updateApplicationEventSchema,
 } from "./index.js";
+
+describe("interview copy pack", () => {
+  it("wraps the job description and resume, then appends the saved prompt", () => {
+    expect(formatInterviewPack("Build APIs", "Jane Doe\nEngineer", "Ask about system design.")).toBe(
+      [
+        "This is JD:",
+        "```",
+        "Build APIs",
+        "```",
+        "This is Resume:",
+        "```",
+        "Jane Doe",
+        "Engineer",
+        "```",
+        "Ask about system design.",
+        "",
+      ].join("\n"),
+    );
+  });
+});
 
 describe("application statuses", () => {
   it("orders TAILORED before APPLIED and centralizes applied semantics", () => {

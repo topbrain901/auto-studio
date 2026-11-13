@@ -5,6 +5,7 @@ const profileSelect = {
   id: true,
   email: true,
   displayName: true,
+  interviewPrompt: true,
   role: true,
 } as const;
 

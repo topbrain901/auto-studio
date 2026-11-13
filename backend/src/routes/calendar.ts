@@ -41,6 +41,7 @@ calendarRouter.get("/calendar/events", requireAuth, async (req, res, next) => {
                 id: true,
                 email: true,
                 displayName: true,
+                interviewPrompt: true,
                 role: true,
               },
             },

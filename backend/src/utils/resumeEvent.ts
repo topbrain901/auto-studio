@@ -1,5 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import type { ResumeEventDto } from "@rorex/shared";
+import { resumePlainText } from "./resumeText.js";
 import {
   applicationEventSelect,
   toApplicationEventDto,
@@ -41,6 +42,7 @@ export const resumeEventDtoSelect = {
       id: true,
       email: true,
       displayName: true,
+      interviewPrompt: true,
       role: true,
     },
   },
@@ -50,7 +52,14 @@ export const resumeEventDtoSelect = {
   },
 } satisfies Prisma.TailoredResumeEventSelect;
 
-type ResumeEventForDto = Prisma.TailoredResumeEventGetPayload<{ select: typeof resumeEventDtoSelect }>;
+export const resumeEventDetailSelect = {
+  ...resumeEventDtoSelect,
+  resumeJson: true,
+} satisfies Prisma.TailoredResumeEventSelect;
+
+type ResumeEventForDto = Prisma.TailoredResumeEventGetPayload<{ select: typeof resumeEventDtoSelect }> & {
+  resumeJson?: unknown;
+};
 
 export function toResumeEventDto(event: ResumeEventForDto): ResumeEventDto {
   return {
@@ -86,6 +95,7 @@ export function toResumeEventDto(event: ResumeEventForDto): ResumeEventDto {
     hasResumeScreenshot: event.resumeScreenshotSize != null,
     resumeScreenshotSize: event.resumeScreenshotSize,
     resumeScreenshotMime: event.resumeScreenshotMime,
+    resumeText: resumePlainText(event.resumeJson),
     createdAt: event.createdAt.toISOString(),
     updatedAt: event.updatedAt.toISOString(),
   };

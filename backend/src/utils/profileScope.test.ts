@@ -15,8 +15,8 @@ vi.mock("../db.js", () => ({
 import { isSelfOnlyScope, resolveProfileScope } from "./profileScope.js";
 
 const profiles = [
-  { id: "user-1", email: "one@example.test", displayName: "One", role: "user" as const },
-  { id: "user-2", email: "two@example.test", displayName: "Two", role: "admin" as const },
+  { id: "user-1", email: "one@example.test", displayName: "One", interviewPrompt: "", role: "user" as const },
+  { id: "user-2", email: "two@example.test", displayName: "Two", interviewPrompt: "Ask about design.", role: "admin" as const },
 ];
 
 beforeEach(() => {

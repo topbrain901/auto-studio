@@ -53,6 +53,7 @@ model User {
   email              String                @unique
   passwordHash       String
   displayName        String?
+  interviewPrompt    String                @default("") @db.Text
   role               UserRole              @default(user)
   createdAt          DateTime              @default(now())
   updatedAt          DateTime              @updatedAt

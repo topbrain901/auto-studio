@@ -1,5 +1,6 @@
 import {
   APPLICATION_STATUSES,
+  formatInterviewPack,
   isAppliedStatus,
   type ApplicationStatus,
   type AuthUser,
@@ -10,13 +11,14 @@ import {
   type ResumeEventQuery,
   type UpdateApplicationInput,
 } from "@rorex/shared";
-import { FormEvent, lazy, Suspense, useEffect, useRef, useState } from "react";
+import { FormEvent, lazy, MouseEvent, Suspense, useEffect, useRef, useState } from "react";
 import { Navigate, NavLink, Route, Routes, useNavigate } from "react-router-dom";
 import {
   api,
   API_URL,
   clearAccessToken,
   logout,
+  resumeDownloadFilename,
   type ApplicationEventDto,
 } from "@/lib/api";
 import { BrandLogo } from "@/components/BrandLogo";
@@ -118,6 +120,123 @@ const NAV_ITEMS: Array<[MenuKey, string, IconName, string]> = [
 
 function profileLabel(profile: ProfileSummary) {
   return profile.displayName || profile.email;
+}
+
+function formatHistoryTimestamp(value: string) {
+  return new Date(value).toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
+function BoardIcon({ name }: { name: string }) {
+  const label = name || "Board";
+  const slug = label.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+  return (
+    <span className={`board-icon board-${slug}`} title={label} aria-label={label}>
+      <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+        {boardGlyph(label)}
+      </svg>
+    </span>
+  );
+}
+
+function boardGlyph(name: string) {
+  if (name === "Greenhouse") {
+    return (
+      <>
+        <circle cx="12" cy="12" r="11" fill="#1f8a4c" />
+        <path d="M12 17.5V11" stroke="#fff" strokeWidth="1.7" strokeLinecap="round" />
+        <path d="M12 12.2c-2.6 0-3.6-2.5-3.6-3.6 2.5 0 3.6 1.8 3.6 3.6Z" fill="#fff" />
+        <path d="M12 13.2c2.6 0 3.6-2.6 3.6-3.7-2.5 0-3.6 1.9-3.6 3.7Z" fill="#d9ffe6" />
+      </>
+    );
+  }
+  if (name === "Lever") {
+    return (
+      <>
+        <rect x="1" y="1" width="22" height="22" rx="6" fill="#5b4bff" />
+        <path d="M7 7h7.5a3.2 3.2 0 0 1 0 6.4H10.2L16 17.2" fill="none" stroke="#fff" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+      </>
+    );
+  }
+  if (name === "Ashby") {
+    return (
+      <>
+        <rect x="1" y="1" width="22" height="22" rx="6" fill="#111827" />
+        <path d="M12 5.5 17.5 16h-2.1l-1-2.2h-4.8L8.6 16H6.5L12 5.5Zm0 4.1-1.5 3.2h3L12 9.6Z" fill="#fff" />
+      </>
+    );
+  }
+  if (name === "Workday") {
+    return (
+      <>
+        <circle cx="12" cy="12" r="11" fill="#e26b16" />
+        <path d="M6.2 15.5 8.4 8.2h1.7l2 5.2 2-5.2h1.7l2.2 7.3h-1.8l-1.1-4.2-1.8 4.2h-1.4l-1.8-4.2-1.1 4.2H6.2Z" fill="#fff" />
+      </>
+    );
+  }
+  if (name === "Workable") {
+    return (
+      <>
+        <circle cx="12" cy="12" r="11" fill="#1570ef" />
+        <path d="M6.4 8.2 9.2 15h1.6l1.2-3.2L13.2 15h1.6l2.8-6.8h-1.7l-1.5 4.3-1.4-4.3h-1.6l-1.4 4.3-1.5-4.3H6.4Z" fill="#fff" />
+      </>
+    );
+  }
+  if (name === "SmartRecruiters") {
+    return (
+      <>
+        <rect x="1" y="1" width="22" height="22" rx="6" fill="#0b6bcb" />
+        <path d="M14.8 8.2c-1.6 0-2.6.9-2.6 2.3 0 2.4 3.6 1.8 3.6 3.2 0 .6-.5 1-1.3 1-.9 0-1.5-.4-1.7-1.1l-1.6.6c.4 1.5 1.7 2.4 3.4 2.4 2 0 3.3-1.1 3.3-2.7 0-2.5-3.6-1.9-3.6-3.2 0-.5.4-.9 1.1-.9.8 0 1.3.4 1.5 1l1.6-.6c-.4-1.4-1.5-2-3.1-2Z" fill="#fff" />
+      </>
+    );
+  }
+  if (name === "iCIMS") {
+    return (
+      <>
+        <rect x="1" y="1" width="22" height="22" rx="6" fill="#16324f" />
+        <path d="M11.2 7.2h1.6V17h-1.6V7.2Zm.8-2.6a1.15 1.15 0 1 1 0 2.3 1.15 1.15 0 0 1 0-2.3Z" fill="#fff" />
+      </>
+    );
+  }
+  if (name === "Jobvite") {
+    return (
+      <>
+        <circle cx="12" cy="12" r="11" fill="#2f9e44" />
+        <path d="M14.6 16.6V9.2c0-1.5-.8-2.3-2.2-2.3-1.2 0-2 .6-2.3 1.6l1.5.5c.1-.4.4-.7.9-.7.6 0 1 .3 1 .9v.5h-1.4c-2 0-3.2 1-3.2 2.7 0 1.6 1.1 2.6 2.7 2.6 1.1 0 1.9-.5 2.2-1.3h.1v1.1h1.7Zm-3.2-2.3c-.7 0-1.2-.4-1.2-1s.5-1 1.2-1h1.5v1c0 .6-.6 1-1.5 1Z" fill="#fff" />
+      </>
+    );
+  }
+  return (
+    <>
+      <circle cx="12" cy="12" r="11" fill="#4b5563" />
+      <path d="M8 10.5h8v6.2H8V10.5Z" fill="none" stroke="#fff" strokeWidth="1.5" />
+      <path d="M10 10.5V8.8a2 2 0 0 1 4 0v1.7" fill="none" stroke="#fff" strokeWidth="1.5" strokeLinecap="round" />
+    </>
+  );
+}
+
+function jobBoardLabel(jobUrl: string) {
+  if (!jobUrl) return "";
+  try {
+    const host = new URL(jobUrl).hostname.replace(/^www\./, "").toLowerCase();
+    if (host.includes("greenhouse")) return "Greenhouse";
+    if (host.includes("lever.co")) return "Lever";
+    if (host.includes("ashbyhq")) return "Ashby";
+    if (host.includes("myworkdayjobs") || host.includes("workday")) return "Workday";
+    if (host.includes("workable")) return "Workable";
+    if (host.includes("smartrecruiters")) return "SmartRecruiters";
+    if (host.includes("icims")) return "iCIMS";
+    if (host.includes("jobvite")) return "Jobvite";
+    const name = host.split(".")[0] || host;
+    return name.charAt(0).toUpperCase() + name.slice(1);
+  } catch {
+    return "";
+  }
 }
 
 function profileQuery(ids: string[], profiles: ProfileSummary[]) {
@@ -279,6 +398,7 @@ export function DashboardClient() {
   const [downloadError, setDownloadError] = useState("");
   const [downloadingEventId, setDownloadingEventId] = useState<string | null>(null);
   const [exportingUrls, setExportingUrls] = useState(false);
+  const [exportingCompanies, setExportingCompanies] = useState(false);
   const [loading, setLoading] = useState(true);
   const [manualEditor, setManualEditor] = useState<ManualEditorState | null>(null);
   const [eventEditor, setEventEditor] = useState<{
@@ -383,6 +503,56 @@ export function DashboardClient() {
   function replaceEvent(updated: ResumeEventDto) {
     setEvents((current) => current.map((row) => (row.id === updated.id ? updated : row)));
     setSelectedEvent((current) => (current?.id === updated.id ? updated : current));
+  }
+
+  function rememberInterviewPrompt(updated: AuthUser) {
+    setUser(updated);
+    setProfiles((current) => current.map((profile) => (
+      profile.id === updated.id ? { ...profile, interviewPrompt: updated.interviewPrompt } : profile
+    )));
+    const applyOwner = (event: ResumeEventDto) => (
+      event.owner.id === updated.id
+        ? { ...event, owner: { ...event.owner, interviewPrompt: updated.interviewPrompt } }
+        : event
+    );
+    setEvents((current) => current.map(applyOwner));
+    setSelectedEvent((current) => (current ? applyOwner(current) : current));
+  }
+
+  async function saveInterviewPrompt(interviewPrompt: string) {
+    const result = await api.updateInterviewPrompt(interviewPrompt);
+    rememberInterviewPrompt(result.user);
+  }
+
+  async function copyApplicationMaterial(event: ResumeEventDto, mode: "jd" | "resume" | "pack") {
+    try {
+      let source = event;
+      if ((mode === "resume" || mode === "pack") && !source.resumeText) {
+        const { event: full } = await api.event(event.id);
+        replaceEvent(full);
+        source = full;
+      }
+      const jobDescription = source.jobDescription || "";
+      const resume = source.resumeText || "";
+      const prompt = source.owner.interviewPrompt || "";
+      if (mode === "jd") {
+        if (!jobDescription.trim()) throw new Error("No job description is stored for this application.");
+        return jobDescription;
+      }
+      if (mode === "resume") {
+        if (!resume.trim()) throw new Error("Resume text is not stored for this application.");
+        return resume;
+      }
+      if (!jobDescription.trim() && !resume.trim()) {
+        throw new Error("This application has no job description or resume text.");
+      }
+      setError("");
+      return formatInterviewPack(jobDescription, resume, prompt);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Could not copy.";
+      setError(message);
+      throw err;
+    }
   }
 
   async function selectResumeEvent(row: ResumeEventDto) {
@@ -559,7 +729,12 @@ export function DashboardClient() {
       const url = window.URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
-      link.download = filename || event.resumeFilename || "resume.docx";
+      link.download = resumeDownloadFilename({
+        headerFilename: filename,
+        blobType: blob.type,
+        storedFilename: event.resumeFilename,
+        storedMimeType: event.resumeMimeType,
+      });
       document.body.appendChild(link);
       link.click();
       link.remove();
@@ -597,6 +772,35 @@ export function DashboardClient() {
       setError(err instanceof Error ? err.message : "Failed to extract job URLs.");
     } finally {
       setExportingUrls(false);
+    }
+  }
+
+  async function exportAppliedCompanies() {
+    setError("");
+    setExportingCompanies(true);
+    try {
+      const { companies } = await api.appliedCompanies({
+        ...filters,
+        profileIds: profileQuery(selectedProfileIds, profiles),
+      });
+      if (!companies.length) {
+        setError("No applied companies match the current filters.");
+        return;
+      }
+      const blob = new Blob([`${companies.join("\n")}\n`], { type: "text/plain;charset=utf-8" });
+      const url = window.URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `rorex-applied-companies-${new Date().toISOString().slice(0, 10)}.txt`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.URL.revokeObjectURL(url);
+    } catch (err) {
+      if (handleAuthError(err)) return;
+      setError(err instanceof Error ? err.message : "Failed to extract applied companies.");
+    } finally {
+      setExportingCompanies(false);
     }
   }
 
@@ -708,6 +912,8 @@ export function DashboardClient() {
                 downloadingEventId={downloadingEventId}
                 exportSearchedJobUrls={exportSearchedJobUrls}
                 exportingUrls={exportingUrls}
+                exportAppliedCompanies={exportAppliedCompanies}
+                exportingCompanies={exportingCompanies}
                 updateApplication={updateApplication}
                 manualEditor={manualEditor}
                 openManualCreate={() => setManualEditor({ mode: "create" })}
@@ -716,6 +922,7 @@ export function DashboardClient() {
                 createManualHistory={createManualHistory}
                 updateManualHistory={updateManualHistory}
                 requestDeleteResumeHistory={requestDeleteResumeHistory}
+                copyApplicationMaterial={copyApplicationMaterial}
               />
             }
           />
@@ -758,7 +965,7 @@ export function DashboardClient() {
               />
             }
           />
-          <Route path="settings" element={<Settings user={user} />} />
+          <Route path="settings" element={<Settings user={user} onSaveInterviewPrompt={saveInterviewPrompt} />} />
           <Route path="*" element={<Navigate to="overview" replace />} />
         </Routes>
       </main>
@@ -785,6 +992,7 @@ export function DashboardClient() {
               navigate("/dashboard/history");
             }}
             requestDeleteResumeHistory={requestDeleteResumeHistory}
+            copyApplicationMaterial={copyApplicationMaterial}
             addApplicationEvent={(application) => setEventEditor({ application })}
             editApplicationEvent={(application, applicationEvent) => setEventEditor({ application, applicationEvent })}
           />
@@ -1305,6 +1513,8 @@ function History({
   downloadingEventId,
   exportSearchedJobUrls,
   exportingUrls,
+  exportAppliedCompanies,
+  exportingCompanies,
   updateApplication,
   manualEditor,
   openManualCreate,
@@ -1313,6 +1523,7 @@ function History({
   createManualHistory,
   updateManualHistory,
   requestDeleteResumeHistory,
+  copyApplicationMaterial,
 }: {
   canEdit: boolean;
   events: ResumeEventDto[];
@@ -1335,6 +1546,8 @@ function History({
   downloadingEventId: string | null;
   exportSearchedJobUrls: () => Promise<void>;
   exportingUrls: boolean;
+  exportAppliedCompanies: () => Promise<void>;
+  exportingCompanies: boolean;
   updateApplication: (id: string, patch: UpdateApplicationInput) => Promise<void>;
   manualEditor: ManualEditorState | null;
   openManualCreate: () => void;
@@ -1343,6 +1556,7 @@ function History({
   createManualHistory: (payload: ManualResumeEventInput) => Promise<void>;
   updateManualHistory: (id: string, payload: ManualResumeEventInput) => Promise<void>;
   requestDeleteResumeHistory: (event: ResumeEventDto) => void;
+  copyApplicationMaterial: (event: ResumeEventDto, mode: "jd" | "resume" | "pack") => Promise<string>;
 }) {
   const page = filters.page || 1;
   const pageSize = filters.pageSize || 50;
@@ -1474,39 +1688,59 @@ function History({
             <button className="button secondary" type="button" disabled={exportingUrls} onClick={() => void exportSearchedJobUrls()}>
               {exportingUrls ? "Extracting…" : "Extract URLs"}
             </button>
+            <button
+              className="button secondary"
+              type="button"
+              disabled={exportingCompanies}
+              title="Download unique company names with an applied or later status. Other history filters still apply."
+              onClick={() => void exportAppliedCompanies()}
+            >
+              {exportingCompanies ? "Extracting…" : "Extract companies"}
+            </button>
           </form>
 
           <div className="table-wrap">
-            <table className="table">
+            <table className="table history-table">
               <thead>
                 <tr>
-                  <th>No</th>
-                  <th>Profile</th>
-                  <th>Company</th>
-                  <th>Title</th>
-                  <th>Status</th>
-                  <th>Source</th>
-                  <th>Phone</th>
-                  <th>Job URL</th>
-                  <th>Date</th>
-                  <th></th>
+                  <th className="col-no">No</th>
+                  <th className="col-profile">Profile</th>
+                  <th className="col-company">Company</th>
+                  <th className="col-title">Title</th>
+                  <th className="col-status">Status</th>
+                  <th className="col-source">Source</th>
+                  <th className="col-board">Board</th>
+                  <th className="col-when">Date</th>
+                  <th className="col-actions"></th>
                 </tr>
               </thead>
               <tbody>
-                {events.map((event, index) => (
+                {events.map((event, index) => {
+                  const company = event.companyName || event.extractedCompanyName || "Unknown";
+                  const title = event.jobTitle || event.extractedJobTitle || "Unknown";
+                  const when = event.appliedAt || event.createdAt;
+                  const board = jobBoardLabel(event.jobUrl);
+                  return (
                   <tr key={event.id} className={selectedEvent?.id === event.id ? "selected" : ""} onClick={() => void selectEvent(event)}>
-                    <td className="faint">{from + index}</td>
-                    <td>
+                    <td className="col-no faint">{from + index}</td>
+                    <td className="col-profile" title={event.owner.email}>
                       <span className="profile-owner">
                         <strong>{profileLabel(event.owner)}</strong>
-                        {event.owner.displayName ? <small>{event.owner.email}</small> : null}
                       </span>
                     </td>
-                    <td>
-                      <span className="cell-main">{event.companyName || event.extractedCompanyName || "Unknown"}</span>
+                    <td className="col-company" title={company}>
+                      <span className="cell-main">{company}</span>
                     </td>
-                    <td>{event.jobTitle || event.extractedJobTitle || "Unknown"}</td>
-                    <td onClick={(click) => click.stopPropagation()}>
+                    <td className="col-title" title={event.jobUrl ? `${title}\n${event.jobUrl}` : title}>
+                      {event.jobUrl ? (
+                        <a className="job-title-link" href={event.jobUrl} target="_blank" rel="noreferrer" onClick={(click) => click.stopPropagation()}>
+                          {title}
+                        </a>
+                      ) : (
+                        <span className="job-title-link is-plain">{title}</span>
+                      )}
+                    </td>
+                    <td className="col-status" onClick={(click) => click.stopPropagation()}>
                       {canEdit ? (
                         <StatusSelect
                           value={event.status}
@@ -1514,19 +1748,15 @@ function History({
                         />
                       ) : <StatusPill status={event.status} />}
                     </td>
-                    <td>{isCggAutobid(event) ? <span className="badge cgg">CGG Autobid</span> : <span className="badge gray">Other</span>}</td>
-                    <td>{event.recruiterPhone ? <span className="badge green">{event.recruiterPhone}</span> : <span className="badge gray">—</span>}</td>
-                    <td title={event.jobUrl || "No job URL"}>
-                      {event.jobUrl ? (
-                        <a className="job-url-link mono" href={event.jobUrl} target="_blank" rel="noreferrer" onClick={(click) => click.stopPropagation()}>
-                          {event.jobUrl}
-                        </a>
-                      ) : (
-                        <span className="badge gray">—</span>
-                      )}
+                    <td className="col-source">{isCggAutobid(event) ? <span className="badge cgg">CGG Autobid</span> : <span className="badge gray">Other</span>}</td>
+                    <td className="col-board">
+                      {board ? <BoardIcon name={board} /> : <span className="faint">—</span>}
                     </td>
-                    <td className="faint">{new Date(event.createdAt).toLocaleDateString()}</td>
-                    <td className="action-cell" onClick={(click) => click.stopPropagation()}>
+                    <td className="col-when faint" title={event.appliedAt ? "Applied" : "Added"}>
+                      {formatHistoryTimestamp(when)}
+                    </td>
+                    <td className="col-actions action-cell" onClick={(click) => click.stopPropagation()}>
+                      <MaterialCopyButtons event={event} copyApplicationMaterial={copyApplicationMaterial} compact />
                       <ResumeFileActions event={event} downloadResumeFile={downloadResumeFile} downloadingEventId={downloadingEventId} />
                       {canEdit ? (
                         <>
@@ -1540,7 +1770,8 @@ function History({
                       ) : null}
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
             {!events.length ? <p className="empty">No resume downloads match the current filters.</p> : null}
@@ -1862,6 +2093,7 @@ function JobDetailPane({
   updateApplication,
   openManualEdit,
   requestDeleteResumeHistory,
+  copyApplicationMaterial,
   addApplicationEvent,
   editApplicationEvent,
 }: {
@@ -1873,6 +2105,7 @@ function JobDetailPane({
   updateApplication: (id: string, patch: UpdateApplicationInput) => Promise<void>;
   openManualEdit: (event: ResumeEventDto) => void;
   requestDeleteResumeHistory: (event: ResumeEventDto) => void;
+  copyApplicationMaterial: (event: ResumeEventDto, mode: "jd" | "resume" | "pack") => Promise<string>;
   addApplicationEvent: (event: ResumeEventDto) => void;
   editApplicationEvent: (event: ResumeEventDto, applicationEvent: ApplicationEventDto) => void;
 }) {
@@ -1915,6 +2148,7 @@ function JobDetailPane({
           {isLoadingDetail ? <span className="detail-loading">Refreshing from backend...</span> : null}
         </div>
         <div className="detail-actions">
+          <MaterialCopyButtons event={event} copyApplicationMaterial={copyApplicationMaterial} />
           <ResumeFileActions event={event} downloadResumeFile={downloadResumeFile} downloadingEventId={downloadingEventId} />
           {canEdit ? (
             <>
@@ -2174,6 +2408,69 @@ function resumeFileTypeLabel(event: Pick<ResumeEventDto, "resumeFilename" | "res
     : "DOCX";
 }
 
+function MaterialCopyButtons({
+  event,
+  copyApplicationMaterial,
+  compact = false,
+}: {
+  event: ResumeEventDto;
+  copyApplicationMaterial: (event: ResumeEventDto, mode: "jd" | "resume" | "pack") => Promise<string>;
+  compact?: boolean;
+}) {
+  return (
+    <span className="material-copy">
+      <MaterialCopyButton label="JD" title="Copy the job description" compact={compact} onCopy={() => copyApplicationMaterial(event, "jd")} />
+      <MaterialCopyButton label="Resume" title="Copy the resume text" compact={compact} onCopy={() => copyApplicationMaterial(event, "resume")} />
+      <MaterialCopyButton
+        label={compact ? "All" : "JD + Resume + Prompt"}
+        title="Copy the job description, resume, and this profile's interview prompt"
+        compact={compact}
+        onCopy={() => copyApplicationMaterial(event, "pack")}
+      />
+    </span>
+  );
+}
+
+function MaterialCopyButton({
+  label,
+  title,
+  compact,
+  onCopy,
+}: {
+  label: string;
+  title: string;
+  compact: boolean;
+  onCopy: () => Promise<string>;
+}) {
+  const [state, setState] = useState<"idle" | "copying" | "copied" | "failed">("idle");
+
+  async function copy(click: MouseEvent<HTMLButtonElement>) {
+    click.stopPropagation();
+    setState("copying");
+    try {
+      const text = await onCopy();
+      await navigator.clipboard.writeText(text);
+      setState("copied");
+      window.setTimeout(() => setState("idle"), 1200);
+    } catch {
+      setState("failed");
+      window.setTimeout(() => setState("idle"), 1600);
+    }
+  }
+
+  const text = state === "copying" ? "…" : state === "copied" ? "Copied" : state === "failed" ? "Missing" : label;
+  return (
+    <button
+      className={`button ghost compact${compact ? " material-copy-compact" : ""}`}
+      type="button"
+      title={title}
+      onClick={(click) => void copy(click)}
+    >
+      {text}
+    </button>
+  );
+}
+
 function CopyBtn({ value, title }: { value: string; title?: string }) {
   const [copied, setCopied] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -2295,7 +2592,37 @@ function ExtensionSetup({
 
 /* ---------------- Settings ---------------- */
 
-function Settings({ user }: { user: AuthUser | null }) {
+function Settings({
+  user,
+  onSaveInterviewPrompt,
+}: {
+  user: AuthUser | null;
+  onSaveInterviewPrompt: (interviewPrompt: string) => Promise<void>;
+}) {
+  const [prompt, setPrompt] = useState(user?.interviewPrompt || "");
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [saveError, setSaveError] = useState("");
+
+  useEffect(() => {
+    setPrompt(user?.interviewPrompt || "");
+  }, [user?.id, user?.interviewPrompt]);
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setSaving(true);
+    setSaved(false);
+    setSaveError("");
+    try {
+      await onSaveInterviewPrompt(prompt);
+      setSaved(true);
+    } catch (err) {
+      setSaveError(err instanceof Error ? err.message : "Could not save the interview prompt.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
   return (
     <div>
       <div className="page-head">
@@ -2305,6 +2632,33 @@ function Settings({ user }: { user: AuthUser | null }) {
         </div>
       </div>
       <div className="settings-grid">
+        <section className="panel">
+          <div className="card-head">
+            <div>
+              <h3>Interview prompt</h3>
+              <span className="card-subtitle">Saved for {user?.displayName || user?.email || "this account"} and appended when you copy JD + Resume + Prompt.</span>
+            </div>
+          </div>
+          <form className="card-body form-grid" onSubmit={(event) => void save(event)}>
+            <textarea
+              className="textarea"
+              rows={8}
+              value={prompt}
+              placeholder="Instructions you want included after the job description and resume."
+              onChange={(change) => {
+                setPrompt(change.target.value);
+                setSaved(false);
+              }}
+            />
+            <div className="detail-actions">
+              <button className="button" type="submit" disabled={saving || prompt === (user?.interviewPrompt || "")}>
+                {saving ? "Saving…" : "Save prompt"}
+              </button>
+              {saved ? <span className="faint">Saved for this account.</span> : null}
+              {saveError ? <span className="error">{saveError}</span> : null}
+            </div>
+          </form>
+        </section>
         <section className="panel">
           <div className="card-head">
             <h3>Account</h3>

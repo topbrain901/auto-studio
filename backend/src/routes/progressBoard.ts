@@ -43,6 +43,7 @@ const progressBoardEventSelect = {
       id: true,
       email: true,
       displayName: true,
+      interviewPrompt: true,
       role: true,
     },
   },

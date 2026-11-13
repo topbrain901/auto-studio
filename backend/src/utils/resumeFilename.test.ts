@@ -5,6 +5,7 @@ import {
   contentDispositionAttachment,
   detectResumeExtension,
   resumeFilenameIdentity,
+  sniffResumeExtension,
   safelyDecodeUriRepeatedly,
 } from "./resumeFilename.js";
 
@@ -28,6 +29,12 @@ describe("canonical resume filenames", () => {
       jobTitle: "Platform/Cloud? Engineer",
       sourceFilenames: ["C:\\fake\\resume.PDF"],
     })).toBe("AcmeCorp_Platform Cloud Engineer_Jared Michael Blatt.pdf");
+  });
+
+  it("identifies PDF and DOCX payloads from their file headers", () => {
+    expect(sniffResumeExtension(Buffer.from("%PDF-1.7\n"))).toBe("pdf");
+    expect(sniffResumeExtension(Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x14]))).toBe("docx");
+    expect(sniffResumeExtension(Buffer.from("docx"))).toBeNull();
   });
 
   it("prefers trustworthy MIME over a conflicting decoded suffix", () => {

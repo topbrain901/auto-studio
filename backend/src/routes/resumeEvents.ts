@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { Prisma } from "@prisma/client";
 import {
+  APPLIED_APPLICATION_STATUSES,
   applicationSubmittedSchema,
   createApplicationEventSchema,
   isAppliedStatus,
@@ -18,7 +19,7 @@ import { prisma } from "../db.js";
 import { requireAuth, requireExtensionAuth } from "../auth/middleware.js";
 import { buildResumeDocx } from "../utils/docxWriter.js";
 import { syncBoardItemToApplicationStatus } from "../utils/progressBoard.js";
-import { resumeEventDtoSelect, toResumeEventDto } from "../utils/resumeEvent.js";
+import { resumeEventDetailSelect, resumeEventDtoSelect, toResumeEventDto } from "../utils/resumeEvent.js";
 import {
   createApplicationEvent,
   deleteApplicationEvent,
@@ -34,6 +35,8 @@ import {
   canonicalResumeFilename,
   contentDispositionAttachment,
   DOCX_MIME,
+  PDF_MIME,
+  sniffResumeExtension,
 } from "../utils/resumeFilename.js";
 import { resolveProfileScope } from "../utils/profileScope.js";
 
@@ -127,6 +130,26 @@ async function resolveResumeEventSearchIds(
   return { q, company, title, jobUrl, keyword };
 }
 
+function prefersCompanyLabel(candidate: string, current: string) {
+  const candidateHasCase = candidate !== candidate.toLocaleLowerCase();
+  const currentHasCase = current !== current.toLocaleLowerCase();
+  return candidateHasCase && !currentHasCase;
+}
+
+function uniqueAppliedCompanyNames(
+  events: Array<{ companyName: string; extractedCompanyName: string }>,
+) {
+  const seen = new Map<string, string>();
+  for (const event of events) {
+    const name = (event.companyName || event.extractedCompanyName || "").trim();
+    const key = name.toLocaleLowerCase();
+    if (!name) continue;
+    const current = seen.get(key);
+    if (!current || prefersCompanyLabel(name, current)) seen.set(key, name);
+  }
+  return [...seen.values()].sort((left, right) => left.localeCompare(right, undefined, { sensitivity: "base" }));
+}
+
 function orderBy(sort: string): Prisma.TailoredResumeEventOrderByWithRelationInput {
   if (sort === "oldest") return { createdAt: "asc" };
   if (sort === "company") return { companyName: "asc" };
@@ -151,10 +174,11 @@ function decodeResumeFile(file: ResumeFilePayload | undefined, fallbackFilename:
     throw Object.assign(new Error("Resume file must be 6 MB or smaller."), { status: 400 });
   }
 
+  const sniffed = sniffResumeExtension(bytes);
   return {
     bytes,
     filename: file.filename || fallbackFilename,
-    mimeType: file.mimeType || DOCX_MIME,
+    mimeType: sniffed === "pdf" ? PDF_MIME : sniffed === "docx" ? DOCX_MIME : (file.mimeType || DOCX_MIME),
     size: bytes.length,
     storedAt: new Date(),
   };
@@ -486,19 +510,27 @@ resumeEventsRouter.get("/resume-events/:id/download", requireAuth, async (req, r
     }
 
     if (event.resumeFile) {
+      const sniffed = sniffResumeExtension(Buffer.from(event.resumeFile));
+      const mimeType = sniffed === "pdf"
+        ? PDF_MIME
+        : sniffed === "docx"
+          ? DOCX_MIME
+          : (event.resumeMimeType || DOCX_MIME);
       const filename = canonicalResumeFilename({
         companyName: event.companyName || event.extractedCompanyName,
         jobTitle: event.jobTitle || event.extractedJobTitle,
-        mimeType: event.resumeMimeType,
+        mimeType,
         sourceFilenames: [event.resumeFilename],
       });
-      if (filename !== event.resumeFilename && (event.userId ?? req.user!.id) === req.user!.id) {
+      const filenameUpdate = filename !== event.resumeFilename ? { resumeFilename: filename } : {};
+      const mimeUpdate = mimeType !== event.resumeMimeType ? { resumeMimeType: mimeType } : {};
+      if ((filenameUpdate.resumeFilename || mimeUpdate.resumeMimeType) && (event.userId ?? req.user!.id) === req.user!.id) {
         await prisma.tailoredResumeEvent.update({
           where: { id: event.id },
-          data: { resumeFilename: filename },
+          data: { ...filenameUpdate, ...mimeUpdate },
         });
       }
-      res.setHeader("Content-Type", event.resumeMimeType || DOCX_MIME);
+      res.setHeader("Content-Type", mimeType);
       res.setHeader("Content-Disposition", contentDispositionAttachment(filename));
       if (event.resumeFileSize) res.setHeader("Content-Length", String(event.resumeFileSize));
       res.send(Buffer.from(event.resumeFile));
@@ -581,6 +613,33 @@ resumeEventsRouter.get("/resume-events/urls", requireAuth, async (req, res, next
   }
 });
 
+resumeEventsRouter.get("/resume-events/applied-companies", requireAuth, async (req, res, next) => {
+  try {
+    const query = resumeEventQuerySchema.parse(req.query);
+    const scope = await resolveProfileScope(query.profileIds);
+    const appliedStatus = query.status && isAppliedStatus(query.status) ? query.status : undefined;
+    const appliedQuery = { ...query, status: appliedStatus };
+    const searchIds = await resolveResumeEventSearchIds(scope.ids, appliedQuery);
+    const where = buildWhereWithSearchIds(scope.ids, appliedQuery, searchIds);
+    const events = await prisma.tailoredResumeEvent.findMany({
+      where: {
+        AND: [
+          where,
+          appliedStatus
+            ? { status: appliedStatus }
+            : { status: { in: [...APPLIED_APPLICATION_STATUSES] } },
+        ],
+      },
+      select: { companyName: true, extractedCompanyName: true },
+    });
+
+    const companies = uniqueAppliedCompanyNames(events);
+    res.json({ companies, total: companies.length });
+  } catch (error) {
+    next(error);
+  }
+});
+
 resumeEventsRouter.post("/resume-events", requireAuth, async (req, res, next) => {
   try {
     const input = manualResumeEventSchema.parse(req.body);
@@ -646,7 +705,7 @@ resumeEventsRouter.get("/resume-events/:id", requireAuth, async (req, res, next)
     const id = String(req.params.id || "");
     const event = await prisma.tailoredResumeEvent.findFirst({
       where: { id },
-      select: resumeEventDtoSelect,
+      select: resumeEventDetailSelect,
     });
     if (!event) {
       res.status(404).json({ error: "Resume event not found." });

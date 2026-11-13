@@ -54,6 +54,7 @@ export function createApp(options: AppOptions = {}) {
         callback(null, false);
       },
       credentials: true,
+      exposedHeaders: ["Content-Disposition"],
     }),
   );
   app.use(express.json({ limit: "10mb" }));

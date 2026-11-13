@@ -3,6 +3,7 @@ import {
   clearAccessToken,
   filenameFromContentDisposition,
   getAccessToken,
+  resumeDownloadFilename,
   setAccessToken,
 } from "./api.js";
 
@@ -42,5 +43,25 @@ describe("Content-Disposition filename parsing", () => {
     expect(filenameFromContentDisposition(
       "attachment; filename=Acme%20Engineer.docx",
     )).toBe("Acme Engineer.docx");
+  });
+});
+
+describe("resume download filenames", () => {
+  it("keeps a PDF payload from being saved with a Word extension", () => {
+    expect(resumeDownloadFilename({
+      headerFilename: "",
+      blobType: "application/pdf",
+      storedFilename: "Machinify_Senior Software Engineer_Jared Michael Blatt.docx",
+      storedMimeType: "application/pdf",
+    })).toBe("Machinify_Senior Software Engineer_Jared Michael Blatt.pdf");
+  });
+
+  it("uses the server filename when its extension already matches the file", () => {
+    expect(resumeDownloadFilename({
+      headerFilename: "Acme_Senior Engineer_Jared Michael Blatt.pdf",
+      blobType: "application/pdf",
+      storedFilename: "legacy.docx",
+      storedMimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    })).toBe("Acme_Senior Engineer_Jared Michael Blatt.pdf");
   });
 });

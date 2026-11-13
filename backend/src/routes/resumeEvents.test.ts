@@ -15,6 +15,10 @@ const mocks = vi.hoisted(() => {
     upsert: vi.fn(),
     updateMany: vi.fn(),
     delete: vi.fn(),
+    findMany: vi.fn(),
+  };
+  const user = {
+    findMany: vi.fn(),
   };
   const transaction = vi.fn();
   const queryRaw = vi.fn();
@@ -22,6 +26,7 @@ const mocks = vi.hoisted(() => {
   return {
     prisma: {
       tailoredResumeEvent,
+      user,
       $transaction: transaction,
       $queryRaw: queryRaw,
     },
@@ -583,6 +588,38 @@ describe("extension resume status lifecycle", () => {
     );
     expect(response.headers["content-disposition"]).not.toContain("%2520");
   });
+
+  it("downloads a PDF payload as a PDF even when the stored name says docx", async () => {
+    mocks.tailoredResumeEvent.findFirst.mockResolvedValue({
+      id: "event-1",
+      userId: "user-1",
+      companyName: "Machinify",
+      jobTitle: "Senior Software Engineer",
+      extractedCompanyName: "",
+      extractedJobTitle: "",
+      resumeFilename: "Machinify_Senior Software Engineer_Jared Michael Blatt.docx",
+      resumeJson: null,
+      resumeFile: Buffer.from("%PDF-1.7\nresume"),
+      resumeMimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      resumeFileSize: 16,
+    });
+    mocks.tailoredResumeEvent.update.mockResolvedValue({});
+
+    const response = await request(createTestApp())
+      .get("/resume-events/event-1/download")
+      .expect(200)
+      .expect("Content-Type", /application\/pdf/);
+
+    const canonical = "Machinify_Senior Software Engineer_Jared Michael Blatt.pdf";
+    expect(response.headers["content-disposition"]).toContain(`filename="${canonical}"`);
+    expect(mocks.tailoredResumeEvent.update).toHaveBeenCalledWith({
+      where: { id: "event-1" },
+      data: {
+        resumeFilename: canonical,
+        resumeMimeType: "application/pdf",
+      },
+    });
+  });
 });
 
 describe("extension application removal", () => {
@@ -650,5 +687,58 @@ describe("extension application removal", () => {
 
     expect(response.body).toEqual({ deleted: false, reason: "not-found" });
     expect(mocks.tailoredResumeEvent.delete).not.toHaveBeenCalled();
+  });
+});
+
+describe("applied company extract", () => {
+  beforeEach(() => {
+    mocks.prisma.user.findMany.mockResolvedValue([
+      { id: "user-1", email: "user@example.test", displayName: null, role: "user" },
+    ]);
+  });
+
+  it("returns a unique company list for applied-or-later history", async () => {
+    mocks.tailoredResumeEvent.findMany.mockResolvedValue([
+      { companyName: "Beta Labs", extractedCompanyName: "" },
+      { companyName: "acme", extractedCompanyName: "Ignored" },
+      { companyName: "Acme", extractedCompanyName: "" },
+      { companyName: "", extractedCompanyName: "Northwind" },
+      { companyName: "   ", extractedCompanyName: "" },
+    ]);
+
+    const response = await request(createTestApp())
+      .get("/resume-events/applied-companies")
+      .expect(200);
+
+    expect(response.body).toEqual({
+      companies: ["Acme", "Beta Labs", "Northwind"],
+      total: 3,
+    });
+    const where = mocks.tailoredResumeEvent.findMany.mock.calls[0]?.[0].where;
+    const statusFilter = where.AND.find((clause: { status?: { in?: string[] } }) => clause.status?.in);
+    expect(statusFilter.status.in).toEqual(expect.arrayContaining(["APPLIED", "OFFER", "WITHDRAWN"]));
+    expect(statusFilter.status.in).not.toContain("TAILORED");
+  });
+
+  it("keeps a narrower applied status and ignores tailored-only filters", async () => {
+    mocks.tailoredResumeEvent.findMany.mockResolvedValue([]);
+
+    await request(createTestApp())
+      .get("/resume-events/applied-companies?status=SCREENING")
+      .expect(200);
+
+    const screeningWhere = mocks.tailoredResumeEvent.findMany.mock.calls[0]?.[0].where;
+    expect(JSON.stringify(screeningWhere)).toContain("SCREENING");
+    expect(JSON.stringify(screeningWhere)).not.toContain("TAILORED");
+
+    mocks.tailoredResumeEvent.findMany.mockClear();
+    await request(createTestApp())
+      .get("/resume-events/applied-companies?status=TAILORED")
+      .expect(200);
+
+    const tailoredWhere = mocks.tailoredResumeEvent.findMany.mock.calls[0]?.[0].where;
+    const statusFilter = tailoredWhere.AND.find((clause: { status?: { in?: string[] } }) => clause.status?.in);
+    expect(statusFilter.status.in).toContain("APPLIED");
+    expect(statusFilter.status.in).not.toContain("TAILORED");
   });
 });

@@ -7,6 +7,7 @@ export const authUserSchema = z.object({
   id: z.string(),
   email: z.string().email(),
   displayName: z.string().nullable(),
+  interviewPrompt: z.string(),
   role: userRoleSchema,
 });
 export type AuthUser = z.infer<typeof authUserSchema>;
@@ -15,8 +16,30 @@ export const profileSummarySchema = authUserSchema.pick({
   id: true,
   email: true,
   displayName: true,
+  interviewPrompt: true,
   role: true,
 });
+
+export const updateInterviewPromptSchema = z.object({
+  interviewPrompt: z.string().max(20_000),
+});
+export type UpdateInterviewPromptInput = z.infer<typeof updateInterviewPromptSchema>;
+
+export function formatInterviewPack(jobDescription: string, resume: string, interviewPrompt: string) {
+  const lines = [
+    "This is JD:",
+    "```",
+    jobDescription.trim(),
+    "```",
+    "This is Resume:",
+    "```",
+    resume.trim(),
+    "```",
+  ];
+  const prompt = interviewPrompt.trim();
+  if (prompt) lines.push(prompt);
+  return `${lines.join("\n")}\n`;
+}
 export type ProfileSummary = z.infer<typeof profileSummarySchema>;
 
 export const profileSelectionQuerySchema = z.object({
@@ -532,6 +555,7 @@ export type ResumeEventDto = {
   hasResumeScreenshot: boolean;
   resumeScreenshotSize: number | null;
   resumeScreenshotMime: string | null;
+  resumeText: string;
   createdAt: string;
   updatedAt: string;
 };
