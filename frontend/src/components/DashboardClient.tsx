@@ -888,6 +888,7 @@ export function DashboardClient() {
             element={
               <History
                 canEdit={canEdit}
+                currentUserId={user?.id}
                 events={events}
                 total={total}
                 totalPages={totalPages}
@@ -981,7 +982,7 @@ export function DashboardClient() {
         >
           <JobDetailPane
             event={selectedEvent}
-            canEdit={canEdit}
+            currentUserId={user?.id}
             isLoadingDetail={loadingDetailId === selectedEvent.id}
             downloadResumeFile={downloadResumeFile}
             downloadingEventId={downloadingEventId}
@@ -1493,6 +1494,7 @@ function LeaderboardColumn({
 
 function History({
   canEdit,
+  currentUserId,
   events,
   total,
   totalPages,
@@ -1526,6 +1528,7 @@ function History({
   copyApplicationMaterial,
 }: {
   canEdit: boolean;
+  currentUserId: string | undefined;
   events: ResumeEventDto[];
   total: number;
   totalPages: number;
@@ -1720,6 +1723,7 @@ function History({
                   const title = event.jobTitle || event.extractedJobTitle || "Unknown";
                   const when = event.appliedAt || event.createdAt;
                   const board = jobBoardLabel(event.jobUrl);
+                  const rowCanEdit = event.owner.id === currentUserId;
                   return (
                   <tr key={event.id} className={selectedEvent?.id === event.id ? "selected" : ""} onClick={() => void selectEvent(event)}>
                     <td className="col-no faint">{from + index}</td>
@@ -1741,7 +1745,7 @@ function History({
                       )}
                     </td>
                     <td className="col-status" onClick={(click) => click.stopPropagation()}>
-                      {canEdit ? (
+                      {rowCanEdit ? (
                         <StatusSelect
                           value={event.status}
                           onChange={(status) => void updateApplication(event.id, { status })}
@@ -1758,7 +1762,7 @@ function History({
                     <td className="col-actions action-cell" onClick={(click) => click.stopPropagation()}>
                       <MaterialCopyButtons event={event} copyApplicationMaterial={copyApplicationMaterial} compact />
                       <ResumeFileActions event={event} downloadResumeFile={downloadResumeFile} downloadingEventId={downloadingEventId} />
-                      {canEdit ? (
+                      {rowCanEdit ? (
                         <>
                           <button className="button ghost compact" type="button" onClick={() => openManualEdit(event)}>
                             Edit
@@ -2086,7 +2090,7 @@ function ManualResumeHistoryForm({
 
 function JobDetailPane({
   event,
-  canEdit,
+  currentUserId,
   isLoadingDetail,
   downloadResumeFile,
   downloadingEventId,
@@ -2098,7 +2102,7 @@ function JobDetailPane({
   editApplicationEvent,
 }: {
   event: ResumeEventDto | null;
-  canEdit: boolean;
+  currentUserId: string | undefined;
   isLoadingDetail: boolean;
   downloadResumeFile: (event: ResumeEventDto) => Promise<void>;
   downloadingEventId: string | null;
@@ -2132,6 +2136,7 @@ function JobDetailPane({
     );
   }
 
+  const canEdit = event.owner.id === currentUserId;
   const contactDirty =
     recruiterName !== (event.recruiterName || "") ||
     recruiterEmail !== (event.recruiterEmail || "") ||

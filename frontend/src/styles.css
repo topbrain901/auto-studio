@@ -1888,7 +1888,7 @@ label.field {
 .history-table .col-source { width: 108px; }
 .history-table .col-board { width: 52px; text-align: center; }
 .history-table .col-when { width: 188px; }
-.history-table .col-actions { width: 340px; }
+.history-table .col-actions { width: 500px; }
 
 .history-table td {
   max-width: none;
