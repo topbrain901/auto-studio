@@ -87,3 +87,22 @@ export function partitionJobsByAppliedCompany(
     appliedJobs,
   };
 }
+
+/** Distinct company spellings from applied history, for a one-time sync. */
+export function appliedCompanyNames(appliedHistory: AppliedCompanyHistory[]): string[] {
+  const names: string[] = [];
+  const seen = new Set<string>();
+  for (const history of appliedHistory) {
+    if (!isAppliedStatus(history.status)) continue;
+    for (const value of [history.companyName, history.extractedCompanyName]) {
+      const name = String(value ?? "").trim().slice(0, 240);
+      if (!name) continue;
+      const key = name.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      names.push(name);
+    }
+  }
+  names.sort((left, right) => left.localeCompare(right));
+  return names;
+}

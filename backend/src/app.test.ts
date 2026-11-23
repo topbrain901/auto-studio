@@ -70,6 +70,12 @@ describe("Rorex API app", () => {
     await request(createApp()).get("/extension/company-search?q=acme").expect(401);
   });
 
+  it("requires an extension token to list applied companies", async () => {
+    const { createApp } = await import("./app.js");
+    const response = await request(createApp()).get("/extension/jobs/applied-companies").expect(401);
+    expect(response.body.error).toBe("Missing extension token.");
+  });
+
   it("requires an extension token to filter scraped jobs", async () => {
     const { createApp } = await import("./app.js");
     const response = await request(createApp())

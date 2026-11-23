@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { partitionJobsByAppliedCompany, type AppliedCompanyHistory } from "./scrapedJobFilter.js";
+import { appliedCompanyNames, partitionJobsByAppliedCompany, type AppliedCompanyHistory } from "./scrapedJobFilter.js";
 
 const jobs = [
   {
@@ -107,5 +107,16 @@ describe("partitionJobsByAppliedCompany", () => {
       "variant-3",
     ]);
     expect(result.remainingJobs.map((job) => job.jobrightId)).toEqual(["variant-4"]);
+  });
+});
+
+describe("appliedCompanyNames", () => {
+  it("returns each applied spelling once and leaves tailored companies out", () => {
+    expect(appliedCompanyNames([
+      history({ companyName: "Acme, Inc.", extractedCompanyName: "Acme" }),
+      history({ companyName: "acme", extractedCompanyName: "" }),
+      history({ companyName: "  ", extractedCompanyName: "Beta Labs" }),
+      history({ companyName: "Tailored Co", status: "TAILORED" }),
+    ])).toEqual(["Acme", "Acme, Inc.", "Beta Labs"]);
   });
 });
