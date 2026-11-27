@@ -1,9 +1,11 @@
+import { ensurePlatformAdmin } from "./auth/platformAdmin.js";
 import { createApp } from "./app.js";
 import { env } from "./config.js";
 import { prisma } from "./db.js";
 
 async function startServer() {
   await prisma.$connect();
+  await ensurePlatformAdmin();
   const databaseUrl = new URL(env.DATABASE_URL);
   const databaseName = databaseUrl.pathname.replace(/^\//, "");
   const databaseSchema = databaseUrl.searchParams.get("schema") ?? "public";

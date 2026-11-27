@@ -351,4 +351,92 @@ export const api = {
       body: JSON.stringify({ name }),
     }),
   revokeExtensionToken: (id: string) => apiFetch<void>(`/extension-tokens/${id}`, { method: "DELETE" }),
+  adminOverview: () => apiFetch<AdminOverview>("/admin/overview"),
+  adminUsers: (filters: { q?: string; role?: "user" | "admin" } = {}) =>
+    apiFetch<{ users: AdminUserRecord[] }>(`/admin/users${adminQuery(filters)}`),
+  createAdminUser: (body: { email: string; password: string; displayName?: string; role: "user" | "admin" }) =>
+    apiFetch<{ user: AdminUserRecord }>("/admin/users", { method: "POST", body: JSON.stringify(body) }),
+  updateAdminUser: (id: string, body: {
+    email?: string;
+    displayName?: string | null;
+    role?: "user" | "admin";
+    password?: string;
+    interviewPrompt?: string;
+  }) =>
+    apiFetch<{ user: AdminUserRecord; accessToken?: string }>(`/admin/users/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    }),
+  setAdminUserPassword: (id: string, password: string) =>
+    apiFetch<{ ok: true; sessionsRevoked: number }>(`/admin/users/${id}/password`, {
+      method: "POST",
+      body: JSON.stringify({ password }),
+    }),
+  revokeAdminUserSessions: (id: string) =>
+    apiFetch<{ sessionsRevoked: number }>(`/admin/users/${id}/sessions/revoke`, { method: "POST" }),
+  deleteAdminUser: (id: string) => apiFetch<void>(`/admin/users/${id}`, { method: "DELETE" }),
+  adminTokens: (userId: string) =>
+    apiFetch<{ tokens: AdminTokenRecord[] }>(`/admin/users/${userId}/tokens`),
+  adminAllTokens: () => apiFetch<{ tokens: AdminTokenRecord[] }>("/admin/tokens"),
+  createAdminToken: (userId: string, name: string) =>
+    apiFetch<{ token: string; record: AdminTokenRecord }>(`/admin/users/${userId}/tokens`, {
+      method: "POST",
+      body: JSON.stringify({ name }),
+    }),
+  revokeAllAdminTokens: (userId: string) =>
+    apiFetch<{ revoked: number }>(`/admin/users/${userId}/tokens/revoke-all`, { method: "POST" }),
+  renameAdminToken: (userId: string, tokenId: string, name: string) =>
+    apiFetch<{ token: AdminTokenRecord }>(`/admin/users/${userId}/tokens/${tokenId}`, {
+      method: "PATCH",
+      body: JSON.stringify({ name }),
+    }),
+  revokeAdminToken: (userId: string, tokenId: string) =>
+    apiFetch<{ token: AdminTokenRecord }>(`/admin/users/${userId}/tokens/${tokenId}`, { method: "DELETE" }),
+  restoreAdminToken: (userId: string, tokenId: string) =>
+    apiFetch<{ token: AdminTokenRecord }>(`/admin/users/${userId}/tokens/${tokenId}/restore`, { method: "POST" }),
 };
+
+export type AdminOverview = {
+  users: number;
+  admins: number;
+  activeTokens: number;
+  revokedTokens: number;
+  activeSessions: number;
+};
+
+export type AdminUserRecord = {
+  id: string;
+  email: string;
+  displayName: string | null;
+  interviewPrompt: string;
+  role: "user" | "admin";
+  createdAt: string;
+  updatedAt: string;
+  isPlatformAdmin: boolean;
+  activeTokenCount: number;
+  revokedTokenCount: number;
+  activeSessionCount: number;
+  resumeEventCount: number;
+  lastTokenUsedAt: string | null;
+};
+
+export type AdminTokenRecord = {
+  id: string;
+  userId: string;
+  name: string;
+  tokenPrefix: string;
+  secret: string | null;
+  createdAt: string;
+  lastUsedAt: string | null;
+  revokedAt: string | null;
+  userEmail?: string;
+  userName?: string | null;
+};
+
+function adminQuery(filters: { q?: string; role?: string }) {
+  const params = new URLSearchParams();
+  if (filters.q?.trim()) params.set("q", filters.q.trim());
+  if (filters.role) params.set("role", filters.role);
+  const query = params.toString();
+  return query ? `?${query}` : "";
+}

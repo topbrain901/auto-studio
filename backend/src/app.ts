@@ -9,6 +9,7 @@ import { ZodError } from "zod";
 import { env } from "./config.js";
 import { prisma } from "./db.js";
 import { appSecretsRouter } from "./routes/appSecrets.js";
+import { adminRouter } from "./routes/admin.js";
 import { authRouter } from "./routes/auth.js";
 import { companyValidationRouter } from "./routes/companyValidation.js";
 import { calendarRouter } from "./routes/calendar.js";
@@ -75,6 +76,7 @@ export function createApp(options: AppOptions = {}) {
   });
 
   app.use("/auth", authRouter);
+  app.use("/admin", adminRouter);
   app.use("/profiles", profilesRouter);
   app.use("/", resumeEventsRouter);
   app.use("/", progressBoardRouter);

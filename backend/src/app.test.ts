@@ -96,6 +96,13 @@ describe("Rorex API app", () => {
     await request(createApp()).post("/resume-events/event-1/events").send({}).expect(401);
   });
 
+  it("requires an administrator for authorization management", async () => {
+    const { createApp } = await import("./app.js");
+    const response = await request(createApp()).get("/admin/users").expect(401);
+    expect(response.body.error).toBe("Missing access token.");
+    await request(createApp()).get("/admin/overview").expect(401);
+  });
+
   it("requires authentication for calendar data", async () => {
     const { createApp } = await import("./app.js");
     await request(createApp())

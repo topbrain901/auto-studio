@@ -42,6 +42,7 @@ extensionTokensRouter.post("/", async (req, res, next) => {
         name: input.name,
         tokenHash: sha256(token),
         tokenPrefix: token.slice(0, 12),
+        tokenSecret: token,
       },
       select: {
         id: true,

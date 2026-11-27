@@ -67,3 +67,15 @@ export async function revokeRefreshToken(token: string) {
     data: { revokedAt: new Date() },
   });
 }
+
+export async function revokeUserSessions(userId: string, exceptRawToken = "") {
+  const exceptHash = exceptRawToken ? await hashRefreshToken(exceptRawToken) : "";
+  return prisma.refreshToken.updateMany({
+    where: {
+      userId,
+      revokedAt: null,
+      ...(exceptHash ? { tokenHash: { not: exceptHash } } : {}),
+    },
+    data: { revokedAt: new Date() },
+  });
+}

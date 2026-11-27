@@ -85,6 +85,7 @@ model ExtensionApiToken {
   name        String
   tokenHash   String    @unique
   tokenPrefix String
+  tokenSecret String?
   userId      String
   lastUsedAt  DateTime?
   revokedAt   DateTime?

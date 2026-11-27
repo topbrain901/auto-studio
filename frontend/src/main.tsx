@@ -16,6 +16,9 @@ const LoginPage = lazy(() =>
 const RegisterPage = lazy(() =>
   import("@/pages/RegisterPage").then(({ RegisterPage }) => ({ default: RegisterPage })),
 );
+const AdminPage = lazy(() =>
+  import("@/pages/AdminPage").then(({ AdminPage }) => ({ default: AdminPage })),
+);
 
 const KEEP_ALIVE_INTERVAL_MS = 5 * 60 * 1000;
 
@@ -41,6 +44,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
           <Route path="/" element={<HomePage />} />
           <Route path="/login" element={<LoginPage />} />
           <Route path="/register" element={<RegisterPage />} />
+          <Route path="/admin" element={<AdminPage />} />
           <Route path="/dashboard/*" element={<DashboardClient />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

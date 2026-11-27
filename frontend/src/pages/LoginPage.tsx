@@ -47,6 +47,8 @@ export function LoginPage() {
           </button>
           <p className="muted" style={{ fontSize: 12.5 }}>
             New here? <Link to="/register">Create an account</Link>
+            {" · "}
+            <Link to="/admin">Administrator</Link>
           </p>
         </form>
       </div>

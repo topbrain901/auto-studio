@@ -6,7 +6,7 @@ import { issueRefreshToken, revokeRefreshToken, rotateRefreshToken, signAccessTo
 import { requireAuth } from "../auth/middleware.js";
 import { ensureBuiltInProgressStages } from "../utils/progressBoard.js";
 
-const REFRESH_COOKIE = "rorex_refresh";
+export const REFRESH_COOKIE = "rorex_refresh";
 
 export function refreshCookieOptions(isProduction = process.env.NODE_ENV === "production"): CookieOptions {
   return {
