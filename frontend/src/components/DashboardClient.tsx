@@ -825,22 +825,27 @@ export function DashboardClient() {
 
   const initials = (user?.displayName || user?.email || "?").slice(0, 2);
   const accountName = user?.displayName || user?.email.split("@")[0] || "Your account";
+  const isAdmin = user?.role === "admin";
   const canEdit = selectedProfileIds.length === 1 && selectedProfileIds[0] === user?.id;
-  const selectedProfilesLabel = selectedProfileIds.length === profiles.length
-    ? "All profiles"
-    : `${selectedProfileIds.length} profile${selectedProfileIds.length === 1 ? "" : "s"}`;
+  const selectedProfilesLabel = !isAdmin
+    ? accountName
+    : selectedProfileIds.length === profiles.length
+      ? "All profiles"
+      : `${selectedProfileIds.length} profile${selectedProfileIds.length === 1 ? "" : "s"}`;
 
   return (
     <div className="shell">
       <header className="topbar">
         <BrandLogo />
         <span className="spacer" />
-        <ProfileSelector
-          profiles={profiles}
-          selectedIds={selectedProfileIds}
-          currentUserId={user?.id}
-          onChange={(ids) => void changeProfileSelection(ids)}
-        />
+        {isAdmin ? (
+          <ProfileSelector
+            profiles={profiles}
+            selectedIds={selectedProfileIds}
+            currentUserId={user?.id}
+            onChange={(ids) => void changeProfileSelection(ids)}
+          />
+        ) : null}
         <span className="user-chip">
           <span className="avatar">{initials}</span>
           <span className="user-meta">
@@ -861,7 +866,7 @@ export function DashboardClient() {
             <span className="nav-text">{label}</span>
           </NavLink>
         ))}
-        {user?.role === "admin" ? (
+        {isAdmin ? (
           <div className="sidebar-footer">
             <NavLink className="nav-button" to="/admin">
               <span className="nav-icon" aria-hidden="true">

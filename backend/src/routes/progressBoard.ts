@@ -122,7 +122,7 @@ progressBoardRouter.get("/progress-board", requireAuth, async (req, res, next) =
   try {
     const query = progressBoardQuerySchema.parse(req.query);
     const userId = req.user!.id;
-    const scope = await resolveProfileScope(query.profileIds);
+    const scope = await resolveProfileScope(query.profileIds, req.user!);
     if (!isSelfOnlyScope(scope.ids, userId)) {
       const q = query.q.trim();
       const requestedStatus = query.stageId?.startsWith("status:")

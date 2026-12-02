@@ -71,7 +71,7 @@ function rankStatusGroups<T extends StatusGroup>(rows: T[], labelOf: (row: T) =>
 dashboardRouter.get("/stats", requireAuth, async (req, res, next) => {
   try {
     const query = profileSelectionQuerySchema.parse(req.query);
-    const { ids: userIds } = await resolveProfileScope(query.profileIds);
+    const { ids: userIds } = await resolveProfileScope(query.profileIds, req.user!);
     const scope = { userId: { in: userIds } };
     const now = new Date();
     const todayKey = dateKeyInTimeZone(now, DASHBOARD_TIME_ZONE);

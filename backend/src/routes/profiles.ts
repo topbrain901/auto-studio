@@ -4,9 +4,9 @@ import { listProfiles } from "../utils/profileScope.js";
 
 export const profilesRouter = Router();
 
-profilesRouter.get("/", requireAuth, async (_req, res, next) => {
+profilesRouter.get("/", requireAuth, async (req, res, next) => {
   try {
-    res.json({ profiles: await listProfiles() });
+    res.json({ profiles: await listProfiles(req.user!) });
   } catch (error) {
     next(error);
   }

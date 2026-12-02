@@ -38,7 +38,7 @@ import {
   PDF_MIME,
   sniffResumeExtension,
 } from "../utils/resumeFilename.js";
-import { resolveProfileScope } from "../utils/profileScope.js";
+import { resolveProfileScope, visibleOwnerWhere } from "../utils/profileScope.js";
 
 const MAX_RESUME_FILE_BYTES = 6 * 1024 * 1024;
 const MAX_SCREENSHOT_BYTES = 3 * 1024 * 1024;
@@ -455,7 +455,7 @@ resumeEventsRouter.get("/resume-events/:id/jd-screenshot", requireAuth, async (r
   try {
     const id = String(req.params.id || "");
     const event = await prisma.tailoredResumeEvent.findFirst({
-      where: { id },
+      where: { id, ...visibleOwnerWhere(req.user!) },
       select: { screenshot: true, screenshotMime: true, companyName: true },
     });
     if (!event) {
@@ -472,7 +472,7 @@ resumeEventsRouter.get("/resume-events/:id/resume-screenshot", requireAuth, asyn
   try {
     const id = String(req.params.id || "");
     const event = await prisma.tailoredResumeEvent.findFirst({
-      where: { id },
+      where: { id, ...visibleOwnerWhere(req.user!) },
       select: { resumeScreenshot: true, resumeScreenshotMime: true, companyName: true },
     });
     if (!event) {
@@ -489,7 +489,7 @@ resumeEventsRouter.get("/resume-events/:id/download", requireAuth, async (req, r
   try {
     const id = String(req.params.id || "");
     const event = await prisma.tailoredResumeEvent.findFirst({
-      where: { id },
+      where: { id, ...visibleOwnerWhere(req.user!) },
       select: {
         id: true,
         userId: true,
@@ -567,7 +567,7 @@ resumeEventsRouter.get("/resume-events/:id/download", requireAuth, async (req, r
 resumeEventsRouter.get("/resume-events", requireAuth, async (req, res, next) => {
   try {
     const query = resumeEventQuerySchema.parse(req.query);
-    const scope = await resolveProfileScope(query.profileIds);
+    const scope = await resolveProfileScope(query.profileIds, req.user!);
     const searchIds = await resolveResumeEventSearchIds(scope.ids, query);
     const where = buildWhereWithSearchIds(scope.ids, query, searchIds);
     const skip = (query.page - 1) * query.pageSize;
@@ -597,7 +597,7 @@ resumeEventsRouter.get("/resume-events", requireAuth, async (req, res, next) => 
 resumeEventsRouter.get("/resume-events/urls", requireAuth, async (req, res, next) => {
   try {
     const query = resumeEventQuerySchema.parse(req.query);
-    const scope = await resolveProfileScope(query.profileIds);
+    const scope = await resolveProfileScope(query.profileIds, req.user!);
     const searchIds = await resolveResumeEventSearchIds(scope.ids, query);
     const where = buildWhereWithSearchIds(scope.ids, query, searchIds);
     const events = await prisma.tailoredResumeEvent.findMany({
@@ -616,7 +616,7 @@ resumeEventsRouter.get("/resume-events/urls", requireAuth, async (req, res, next
 resumeEventsRouter.get("/resume-events/applied-companies", requireAuth, async (req, res, next) => {
   try {
     const query = resumeEventQuerySchema.parse(req.query);
-    const scope = await resolveProfileScope(query.profileIds);
+    const scope = await resolveProfileScope(query.profileIds, req.user!);
     const appliedStatus = query.status && isAppliedStatus(query.status) ? query.status : undefined;
     const appliedQuery = { ...query, status: appliedStatus };
     const searchIds = await resolveResumeEventSearchIds(scope.ids, appliedQuery);
@@ -704,7 +704,7 @@ resumeEventsRouter.get("/resume-events/:id", requireAuth, async (req, res, next)
   try {
     const id = String(req.params.id || "");
     const event = await prisma.tailoredResumeEvent.findFirst({
-      where: { id },
+      where: { id, ...visibleOwnerWhere(req.user!) },
       select: resumeEventDetailSelect,
     });
     if (!event) {

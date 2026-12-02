@@ -17,7 +17,7 @@ export const calendarRouter = Router();
 calendarRouter.get("/calendar/events", requireAuth, async (req, res, next) => {
   try {
     const range = calendarRangeQuerySchema.parse(req.query);
-    const { ids: userIds } = await resolveProfileScope(range.profileIds);
+    const { ids: userIds } = await resolveProfileScope(range.profileIds, req.user!);
     const events = await prisma.applicationEvent.findMany({
       where: {
         userId: { in: userIds },
