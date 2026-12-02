@@ -1877,18 +1877,56 @@ label.field {
   text-decoration: none;
 }
 
+/* One shared track list so every row lines up.
+   Short columns stay at their content width. Profile, company, and title
+   grow from a readable default, with title taking the largest share. */
 .history-table {
-  table-layout: fixed;
+  display: grid;
+  width: max-content;
+  min-width: 100%;
+  grid-template-columns:
+    max-content
+    minmax(112px, 1.15fr)
+    minmax(148px, 1.45fr)
+    minmax(240px, 2.8fr)
+    max-content
+    max-content
+    max-content
+    max-content
+    max-content;
 }
 
-.history-table .col-no { width: 46px; }
-.history-table .col-profile { width: 112px; }
-.history-table .col-company { width: 148px; }
-.history-table .col-status { width: 128px; }
-.history-table .col-source { width: 108px; }
-.history-table .col-board { width: 52px; text-align: center; }
-.history-table .col-when { width: 188px; }
-.history-table .col-actions { width: 500px; }
+.history-table > thead,
+.history-table > tbody {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+}
+
+.history-table tr {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+}
+
+.history-table .col-profile,
+.history-table .col-company,
+.history-table .col-title {
+  min-width: 0;
+}
+
+.history-table .col-board {
+  text-align: center;
+}
+
+.history-table .action-cell,
+.history-table .material-copy {
+  flex-wrap: nowrap;
+}
+
+.history-table .action-cell {
+  width: max-content;
+}
 
 .history-table td {
   max-width: none;
