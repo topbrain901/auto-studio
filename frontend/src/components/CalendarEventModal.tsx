@@ -30,6 +30,13 @@ const OUTCOME_LABELS: Record<InterviewOutcome, string> = {
 
 type EditableEvent = CalendarEventDto | ApplicationEventDto;
 
+type LinkedJob = {
+  companyName: string;
+  jobTitle: string;
+  jobDescription: string;
+  jobUrl: string;
+};
+
 function candidateLabel(candidate: ProgressCandidate) {
   const role = `${candidate.companyName || "Unknown company"} — ${candidate.jobTitle || "Unknown role"}`;
   const owner = candidate.owner?.displayName || candidate.owner?.email;
@@ -76,6 +83,8 @@ export function CalendarEventModal({
   initialRoundType = "OTHER",
   targetStageId,
   profileIds = "",
+  googleConnected = false,
+  currentUserId = "",
   onClose,
   onSaved,
 }: {
@@ -88,10 +97,16 @@ export function CalendarEventModal({
   initialRoundType?: InterviewRoundType;
   targetStageId?: string;
   profileIds?: string;
+  googleConnected?: boolean;
+  currentUserId?: string;
   onClose: () => void;
   onSaved: () => void;
 }) {
+  const calendarEvent = initialEvent && "source" in initialEvent ? initialEvent : null;
+  const isGoogle = calendarEvent?.source === "google";
   const isEditing = Boolean(initialEvent);
+  const ownsGoogleEvent = !isGoogle || calendarEvent?.owner.id === currentUserId;
+  const canChangeDetails = !isGoogle || Boolean(calendarEvent?.writable);
   const initialIsAllDay = initialEvent?.isAllDay ?? initialAllDay;
   const times = useMemo(
     () => initialTimes(initialEvent?.startAt || initialStart, initialEvent?.endAt || initialEnd, initialIsAllDay),
@@ -106,16 +121,44 @@ export function CalendarEventModal({
   const [location, setLocation] = useState(initialEvent?.location || "");
   const [notes, setNotes] = useState(initialEvent?.notes || "");
   const [applicationId, setApplicationId] = useState(initialEvent?.applicationId || initialApplicationId);
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useState(calendarEvent?.applicationLabel || "");
+  const [linkedJob, setLinkedJob] = useState<LinkedJob | null>(calendarEvent ? {
+    companyName: calendarEvent.companyName,
+    jobTitle: calendarEvent.jobTitle,
+    jobDescription: calendarEvent.jobDescription,
+    jobUrl: calendarEvent.jobUrl,
+  } : null);
   const [searchResults, setSearchResults] = useState<ProgressCandidate[]>([]);
   const [searching, setSearching] = useState(false);
   const [applicationMenuOpen, setApplicationMenuOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState("");
-  const applicationLocked = Boolean(initialEvent || initialApplicationId);
+  const applicationLocked = !isGoogle && Boolean(initialEvent || initialApplicationId);
   const applicationInputId = useId();
   const applicationResultsId = useId();
+
+  useEffect(() => {
+    if (!applicationId) {
+      setLinkedJob(null);
+      return;
+    }
+    let active = true;
+    api.event(applicationId)
+      .then((result) => {
+        if (!active) return;
+        setLinkedJob({
+          companyName: result.event.companyName || result.event.extractedCompanyName,
+          jobTitle: result.event.jobTitle || result.event.extractedJobTitle,
+          jobDescription: result.event.jobDescription,
+          jobUrl: result.event.jobUrl,
+        });
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [applicationId]);
 
   useEffect(() => {
     if (applicationLocked) return;
@@ -158,8 +201,12 @@ export function CalendarEventModal({
     formEvent.preventDefault();
     const startAt = fromCalendarInputValue(start, allDay);
     let endAt = fromCalendarInputValue(end, allDay);
-    if (!applicationId) {
+    if (!applicationId && !(isGoogle || googleConnected)) {
       setError("Select a job application.");
+      return;
+    }
+    if (isGoogle && !ownsGoogleEvent) {
+      setError("This Google event belongs to another profile.");
       return;
     }
     if (!startAt) {
@@ -188,13 +235,34 @@ export function CalendarEventModal({
     setSaving(true);
     setError("");
     try {
-      if (initialEvent) {
+      if (isGoogle && initialEvent) {
+        await api.updateGoogleEvent(initialEvent.id, {
+          title: payload.title,
+          description: payload.notes,
+          location: payload.location,
+          startAt: payload.startAt,
+          endAt: payload.endAt,
+          isAllDay: payload.isAllDay,
+          timeZone: payload.timeZone,
+          applicationId: applicationId || null,
+        });
+      } else if (initialEvent?.applicationId) {
         await api.updateApplicationEvent(initialEvent.applicationId, initialEvent.id, payload);
-      } else {
+      } else if (applicationId) {
         await api.createCalendarEvent({
           ...payload,
           applicationId,
           targetStageId,
+        });
+      } else {
+        await api.createGoogleEvent({
+          title: payload.title,
+          description: payload.notes,
+          location: payload.location,
+          startAt: payload.startAt,
+          endAt: payload.endAt,
+          isAllDay: payload.isAllDay,
+          timeZone: payload.timeZone,
         });
       }
       onSaved();
@@ -211,7 +279,8 @@ export function CalendarEventModal({
     setDeleting(true);
     setError("");
     try {
-      await api.deleteApplicationEvent(initialEvent.applicationId, initialEvent.id);
+      if (isGoogle) await api.deleteGoogleEvent(initialEvent.id);
+      else if (initialEvent.applicationId) await api.deleteApplicationEvent(initialEvent.applicationId, initialEvent.id);
       onSaved();
       onClose();
     } catch (caught) {
@@ -226,7 +295,7 @@ export function CalendarEventModal({
 
   return (
     <AccessibleModal
-      title={isEditing ? "Edit application event" : "New application event"}
+      title={isEditing ? (isGoogle ? "Edit calendar event" : "Edit application event") : "New calendar event"}
       onClose={onClose}
       className="calendar-event-modal"
     >
@@ -240,9 +309,16 @@ export function CalendarEventModal({
             maxLength={200}
             placeholder="Interview, follow-up, deadline…"
             value={title}
+            readOnly={!canChangeDetails}
             onChange={(event) => setTitle(event.target.value)}
           />
         </label>
+        {isGoogle && !ownsGoogleEvent ? (
+          <p className="calendar-source-note">This event belongs to another profile. You can review it here, and the owner can change it in Google Calendar.</p>
+        ) : null}
+        {googleConnected || isGoogle ? (
+          <p className="calendar-source-note">Edits on a calendar you can change are written back to Google.</p>
+        ) : null}
 
         {applicationLocked ? (
           <p className="calendar-linked-application">Linked to {linkedLabel || "selected application"}</p>
@@ -255,7 +331,9 @@ export function CalendarEventModal({
               }
             }}
           >
-            <label className="field" htmlFor={applicationInputId}>Job application</label>
+            <label className="field" htmlFor={applicationInputId}>
+              {googleConnected || isGoogle ? "Resume history" : "Job application"}
+            </label>
             <div className="application-search-control">
               <input
                 id={applicationInputId}
@@ -266,7 +344,7 @@ export function CalendarEventModal({
                 aria-autocomplete="list"
                 aria-controls={applicationResultsId}
                 aria-expanded={applicationMenuOpen}
-                aria-invalid={!applicationId}
+                aria-invalid={!applicationId && !(googleConnected || isGoogle)}
                 onFocus={() => setApplicationMenuOpen(true)}
                 onChange={(event) => {
                   setSearch(event.target.value);
@@ -321,53 +399,67 @@ export function CalendarEventModal({
           </div>
         )}
 
-        <div className="calendar-time-grid">
-          <label className="field">
-            Event type
-            <select className="select" value={roundType} onChange={(event) => setRoundType(event.target.value as InterviewRoundType)}>
-              {INTERVIEW_ROUND_TYPES.map((value) => <option key={value} value={value}>{ROUND_LABELS[value]}</option>)}
-            </select>
-          </label>
-          <label className="field">
-            Outcome
-            <select className="select" value={outcome} onChange={(event) => setOutcome(event.target.value as InterviewOutcome)}>
-              {INTERVIEW_OUTCOMES.map((value) => <option key={value} value={value}>{OUTCOME_LABELS[value]}</option>)}
-            </select>
-          </label>
-        </div>
+        {linkedJob && (linkedJob.companyName || linkedJob.jobTitle || linkedJob.jobDescription) ? (
+          <section className="calendar-job-summary">
+            <strong>{linkedJob.companyName || "Company"}</strong>
+            {linkedJob.jobTitle ? <span>{linkedJob.jobTitle}</span> : null}
+            {linkedJob.jobUrl ? <a href={linkedJob.jobUrl} target="_blank" rel="noreferrer">Open job posting</a> : null}
+            {linkedJob.jobDescription ? <pre>{linkedJob.jobDescription}</pre> : <p className="calendar-source-note">No job description was saved with this application.</p>}
+          </section>
+        ) : null}
+        {calendarEvent?.htmlLink ? (
+          <a href={calendarEvent.htmlLink} target="_blank" rel="noreferrer">Open in Google Calendar</a>
+        ) : null}
+
+        {isGoogle ? null : (
+          <div className="calendar-time-grid">
+            <label className="field">
+              Event type
+              <select className="select" value={roundType} onChange={(event) => setRoundType(event.target.value as InterviewRoundType)}>
+                {INTERVIEW_ROUND_TYPES.map((value) => <option key={value} value={value}>{ROUND_LABELS[value]}</option>)}
+              </select>
+            </label>
+            <label className="field">
+              Outcome
+              <select className="select" value={outcome} onChange={(event) => setOutcome(event.target.value as InterviewOutcome)}>
+                {INTERVIEW_OUTCOMES.map((value) => <option key={value} value={value}>{OUTCOME_LABELS[value]}</option>)}
+              </select>
+            </label>
+          </div>
+        )}
 
         <label className="calendar-all-day">
-          <input type="checkbox" checked={allDay} onChange={(event) => toggleAllDay(event.target.checked)} />
+          <input type="checkbox" checked={allDay} disabled={!canChangeDetails} onChange={(event) => toggleAllDay(event.target.checked)} />
           All day
         </label>
         <div className="calendar-time-grid">
           <label className="field">
             {allDay ? "Start date" : "Starts"}
-            <input className="input" required type={allDay ? "date" : "datetime-local"} value={start} onChange={(event) => setStart(event.target.value)} />
+            <input className="input" required type={allDay ? "date" : "datetime-local"} value={start} readOnly={!canChangeDetails} onChange={(event) => setStart(event.target.value)} />
           </label>
           <label className="field">
             {allDay ? "End date" : "Ends"}
-            <input className="input" type={allDay ? "date" : "datetime-local"} value={end} onChange={(event) => setEnd(event.target.value)} />
+            <input className="input" type={allDay ? "date" : "datetime-local"} value={end} readOnly={!canChangeDetails} onChange={(event) => setEnd(event.target.value)} />
           </label>
         </div>
         <label className="field">
           Location
-          <input className="input" maxLength={500} placeholder="Office, phone, or meeting link" value={location} onChange={(event) => setLocation(event.target.value)} />
+          <input className="input" maxLength={500} placeholder="Office, phone, or meeting link" value={location} readOnly={!canChangeDetails} onChange={(event) => setLocation(event.target.value)} />
         </label>
         <label className="field">
           Notes
-          <textarea className="textarea" rows={5} maxLength={20_000} value={notes} onChange={(event) => setNotes(event.target.value)} />
+          <textarea className="textarea" rows={5} maxLength={20_000} value={notes} readOnly={!canChangeDetails} onChange={(event) => setNotes(event.target.value)} />
         </label>
         {error ? <p className="error" role="alert">{error}</p> : null}
         <div className="modal-actions calendar-event-actions">
-          {isEditing ? (
+          {isEditing && canChangeDetails ? (
             <button className="button danger" type="button" disabled={saving || deleting} onClick={() => void remove()}>
               {deleting ? "Deleting…" : "Delete"}
             </button>
           ) : null}
           <span className="spacer" />
           <button className="button ghost" type="button" onClick={onClose} disabled={saving || deleting}>Cancel</button>
-          <button className="button" type="submit" disabled={saving || deleting || !title.trim() || !applicationId}>
+          <button className="button" type="submit" disabled={saving || deleting || !title.trim() || !ownsGoogleEvent || (!applicationId && !(isGoogle || googleConnected))}>
             {saving ? "Saving…" : isEditing ? "Save changes" : "Create event"}
           </button>
         </div>

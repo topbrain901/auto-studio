@@ -994,6 +994,7 @@ export function DashboardClient() {
                 <ApplicationCalendar
                   onBoardChanged={refreshBoard}
                   profileIds={profileQuery(selectedProfileIds, profiles)}
+                  currentUserId={user?.id || ""}
                   readOnly={!canEdit}
                 />
               </Suspense>

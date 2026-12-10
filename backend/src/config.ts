@@ -24,6 +24,10 @@ const envSchema = z.object({
   JWT_REFRESH_SECRET: z.string().min(16).optional(),
   ACCESS_TOKEN_TTL: z.string().default("15m"),
   REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().positive().default(30),
+  GOOGLE_CLIENT_ID: z.string().optional().default(""),
+  GOOGLE_CLIENT_SECRET: z.string().optional().default(""),
+  GOOGLE_REDIRECT_URI: z.string().optional().default(""),
+  WEB_APP_URL: z.string().optional().default(""),
 }).superRefine((value, context) => {
   if (value.NODE_ENV !== "production") return;
 

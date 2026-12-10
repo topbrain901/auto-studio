@@ -77,6 +77,36 @@ export type ApplicationEventPayload = {
 export type { CalendarEventDto, CalendarEventInput };
 export type { ApplicationEventDto };
 
+export type GoogleCalendarInfo = {
+  id: string;
+  summary: string;
+  backgroundColor: string;
+  foregroundColor: string;
+  selected: boolean;
+  primary: boolean;
+  accessRole: string;
+};
+
+export type GoogleCalendarStatus = {
+  configured: boolean;
+  connected: boolean;
+  email: string | null;
+  clientId: string;
+  redirectUri: string;
+  calendars: GoogleCalendarInfo[];
+};
+
+export type GoogleCalendarEventInput = {
+  title: string;
+  description?: string | null;
+  location?: string | null;
+  startAt: string;
+  endAt?: string | null;
+  isAllDay?: boolean;
+  timeZone?: string;
+  applicationId?: string | null;
+};
+
 const defaultApiUrl =
   typeof window === "undefined"
     ? "http://localhost:4001"
@@ -340,6 +370,36 @@ export const api = {
       method: "POST",
       body: JSON.stringify(body),
     }),
+  googleCalendarStatus: () => apiFetch<GoogleCalendarStatus>("/calendar/google/status"),
+  googleSignIn: (code: string) =>
+    apiFetch<GoogleCalendarStatus>("/calendar/google/signin", {
+      method: "POST",
+      body: JSON.stringify({ code }),
+    }),
+  googleConnectUrl: () => apiFetch<{ url: string }>("/calendar/google/connect", { method: "POST" }),
+  disconnectGoogleCalendar: () => apiFetch<void>("/calendar/google/connection", { method: "DELETE" }),
+  setGoogleCalendarSelected: (id: string, selected: boolean) =>
+    apiFetch<void>(`/calendar/google/calendars/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ selected }),
+    }),
+  syncGoogleCalendar: (start: string, end: string) =>
+    apiFetch<GoogleCalendarStatus>("/calendar/google/sync", {
+      method: "POST",
+      body: JSON.stringify({ start, end }),
+    }),
+  createGoogleEvent: (body: GoogleCalendarEventInput) =>
+    apiFetch<{ id: string }>("/calendar/google/events", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  updateGoogleEvent: (id: string, body: GoogleCalendarEventInput) =>
+    apiFetch<{ id: string }>(`/calendar/google/events/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    }),
+  deleteGoogleEvent: (id: string) =>
+    apiFetch<void>(`/calendar/google/events/${id}`, { method: "DELETE" }),
   downloadResumeFile: downloadResumeEventFile,
   savedFilters: () => apiFetch<{ filters: Array<{ id: string; name: string; filters: Partial<ResumeEventQuery> }> }>("/saved-filters"),
   createSavedFilter: (name: string, filters: Partial<ResumeEventQuery>) =>

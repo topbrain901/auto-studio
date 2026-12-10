@@ -39,6 +39,7 @@ import {
   sniffResumeExtension,
 } from "../utils/resumeFilename.js";
 import { resolveProfileScope, resolveWritableProfileId, visibleOwnerWhere } from "../utils/profileScope.js";
+import { pushApplicationEventToGoogle, removeApplicationEventFromGoogle } from "../services/googleCalendar.js";
 
 const MAX_RESUME_FILE_BYTES = 6 * 1024 * 1024;
 const MAX_SCREENSHOT_BYTES = 3 * 1024 * 1024;
@@ -1135,6 +1136,9 @@ resumeEventsRouter.post("/resume-events/:id/events", requireAuth, async (req, re
       res.status(404).json({ error: "Resume event not found." });
       return;
     }
+    await pushApplicationEventToGoogle(event.id).catch((error) => {
+      console.error("Google Calendar sync failed:", error);
+    });
     res.status(201).json({ applicationEvent: toApplicationEventDto(event) });
   } catch (error) {
     next(error);
@@ -1151,6 +1155,9 @@ resumeEventsRouter.patch("/resume-events/:id/events/:applicationEventId", requir
       res.status(404).json({ error: "Application event not found." });
       return;
     }
+    await pushApplicationEventToGoogle(event.id).catch((error) => {
+      console.error("Google Calendar sync failed:", error);
+    });
     res.json({ applicationEvent: toApplicationEventDto(event) });
   } catch (error) {
     next(error);
@@ -1161,6 +1168,9 @@ resumeEventsRouter.delete("/resume-events/:id/events/:applicationEventId", requi
   try {
     const id = String(req.params.id || "");
     const applicationEventId = String(req.params.applicationEventId || "");
+    await removeApplicationEventFromGoogle(req.user!, applicationEventId).catch((error) => {
+      console.error("Google Calendar sync failed:", error);
+    });
     const deleted = await deleteApplicationEvent(req.user!, id, applicationEventId);
     if (!deleted) {
       res.status(404).json({ error: "Application event not found." });

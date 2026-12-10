@@ -13,6 +13,7 @@ import { adminRouter } from "./routes/admin.js";
 import { authRouter } from "./routes/auth.js";
 import { companyValidationRouter } from "./routes/companyValidation.js";
 import { calendarRouter } from "./routes/calendar.js";
+import { googleCalendarRouter } from "./routes/googleCalendar.js";
 import { dashboardRouter } from "./routes/dashboard.js";
 import { extensionTokensRouter } from "./routes/extensionTokens.js";
 import { progressBoardRouter } from "./routes/progressBoard.js";

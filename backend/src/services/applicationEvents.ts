@@ -206,10 +206,18 @@ export async function deleteApplicationEvent(
 
 export function applicationEventToCalendarEvent(
   event: ApplicationEventForDto,
-  application: { id: string; companyName: string; jobTitle: string },
+  application: {
+    id: string;
+    companyName: string;
+    jobTitle: string;
+    jobDescription?: string | null;
+    jobUrl?: string | null;
+  },
 ): Omit<CalendarEventDto, "owner"> {
+  const applicationLabel = [application.companyName, application.jobTitle].filter(Boolean).join(" — ") || "Application";
   return {
     id: event.id,
+    source: "rorex",
     title: event.title,
     roundType: event.roundType,
     outcome: event.outcome,
@@ -220,6 +228,16 @@ export function applicationEventToCalendarEvent(
     location: event.location,
     notes: event.notes,
     applicationId: application.id,
-    applicationLabel: [application.companyName, application.jobTitle].filter(Boolean).join(" — ") || "Application",
+    applicationLabel,
+    companyName: application.companyName,
+    jobTitle: application.jobTitle,
+    jobDescription: (application.jobDescription || "").slice(0, 8000),
+    jobUrl: application.jobUrl || "",
+    color: "#1a73e8",
+    textColor: "#ffffff",
+    calendarId: null,
+    calendarName: "Rorex interviews",
+    htmlLink: null,
+    writable: true,
   };
 }

@@ -330,6 +330,7 @@ export type CalendarRangeQuery = z.infer<typeof calendarRangeQuerySchema>;
 
 export const calendarEventSchema = z.object({
   id: z.string(),
+  source: z.enum(["rorex", "google"]),
   title: z.string(),
   roundType: interviewRoundTypeSchema,
   outcome: interviewOutcomeSchema,
@@ -339,8 +340,18 @@ export const calendarEventSchema = z.object({
   timeZone: z.string(),
   location: z.string().nullable(),
   notes: z.string().nullable(),
-  applicationId: z.string(),
+  applicationId: z.string().nullable(),
   applicationLabel: z.string(),
+  companyName: z.string(),
+  jobTitle: z.string(),
+  jobDescription: z.string(),
+  jobUrl: z.string(),
+  color: z.string(),
+  textColor: z.string(),
+  calendarId: z.string().nullable(),
+  calendarName: z.string(),
+  htmlLink: z.string().nullable(),
+  writable: z.boolean(),
   owner: profileSummarySchema,
 });
 export type CalendarEventDto = z.infer<typeof calendarEventSchema>;

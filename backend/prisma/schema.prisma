@@ -65,6 +65,8 @@ model User {
   progressStages     ProgressStage[]
   progressBoardItems ProgressBoardItem[]
   applicationEvents  ApplicationEvent[]
+  googleConnection   GoogleConnection?
+  googleCalendarEvents GoogleCalendarEvent[]
 }
 
 model RefreshToken {
@@ -188,15 +190,77 @@ model ApplicationEvent {
   isAllDay      Boolean             @default(false)
   timeZone      String              @default("UTC")
   location      String?
-  notes         String?             @db.Text
-  createdAt     DateTime            @default(now())
-  updatedAt     DateTime            @updatedAt
-  user          User                @relation(fields: [userId], references: [id], onDelete: Cascade)
-  application   TailoredResumeEvent @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  location         String?
+  notes            String?             @db.Text
+  googleCalendarId String?
+  googleEventId    String?
+  googleHtmlLink   String?
+  createdAt        DateTime            @default(now())
+  updatedAt        DateTime            @updatedAt
+  user             User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  application      TailoredResumeEvent @relation(fields: [applicationId], references: [id], onDelete: Cascade)
 
+  @@unique([userId, googleEventId])
   @@index([userId, startAt])
   @@index([applicationId, startAt])
 }
+
+model GoogleConnection {
+  id                    String                 @id @default(cuid())
+  userId                String                 @unique
+  googleAccountId       String
+  email                 String
+  accessTokenEncrypted  String
+  refreshTokenEncrypted String
+  accessTokenExpiresAt  DateTime
+  scopes                String
+  createdAt             DateTime               @default(now())
+  updatedAt             DateTime               @updatedAt
+  user                  User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  calendars             GoogleCalendarSource[]
+
+  @@index([googleAccountId])
+}
+
+model GoogleCalendarSource {
+  id               String               @id @default(cuid())
+  connectionId     String
+  googleCalendarId String
+  summary          String
+  backgroundColor  String               @default("#039be5")
+  foregroundColor  String               @default("#ffffff")
+  selected         Boolean              @default(true)
+  primaryCalendar  Boolean              @default(false)
+  accessRole       String               @default("reader")
+  connection       GoogleConnection     @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  events           GoogleCalendarEvent[]
+
+  @@unique([connectionId, googleCalendarId])
+}
+
+model GoogleCalendarEvent {
+  id            String               @id @default(cuid())
+  userId        String
+  sourceId      String
+  googleEventId String
+  title         String
+  description   String               @default("") @db.Text
+  location      String?
+  startAt       DateTime
+  endAt         DateTime?
+  isAllDay      Boolean              @default(false)
+  timeZone      String               @default("UTC")
+  htmlLink      String?
+  applicationId String?
+  createdAt     DateTime             @default(now())
+  updatedAt     DateTime             @updatedAt
+  user          User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  source        GoogleCalendarSource @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+  application   TailoredResumeEvent? @relation(fields: [applicationId], references: [id], onDelete: SetNull)
+
+  @@unique([sourceId, googleEventId])
+  @@index([userId, startAt])
+  @@index([applicationId])
 
 model CompanyValidation {
   id             String   @id @default(cuid())
