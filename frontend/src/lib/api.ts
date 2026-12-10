@@ -44,6 +44,7 @@ export type ProgressBoardResponse = {
   stages: ProgressStage[];
   items: ProgressBoardItem[];
   readOnly: boolean;
+  boardMode: "profile" | "status";
   pagination: Record<string, {
     page: number;
     pageSize: number;
@@ -58,6 +59,7 @@ export type ProgressCandidate = {
   jobTitle: string | null;
   status: ApplicationStatus;
   resumeFilename: string;
+  owner?: ProfileSummary;
 };
 
 export type ApplicationEventPayload = {
@@ -264,10 +266,10 @@ export function queryString(filters: Partial<ResumeEventQuery>) {
 
 export const api = {
   me: () => apiFetch<{ user: AuthUser }>("/auth/me"),
-  updateInterviewPrompt: (interviewPrompt: string) =>
+  updateInterviewPrompt: (interviewPrompt: string, profileId?: string) =>
     apiFetch<{ user: AuthUser }>("/auth/interview-prompt", {
       method: "PATCH",
-      body: JSON.stringify({ interviewPrompt }),
+      body: JSON.stringify({ interviewPrompt, ...(profileId ? { profileId } : {}) }),
     }),
   profiles: () => apiFetch<{ profiles: ProfileSummary[] }>("/profiles"),
   stats: (profileIds = "all") =>
@@ -300,10 +302,11 @@ export const api = {
     apiFetch<void>(`/resume-events/${applicationId}/events/${applicationEventId}`, { method: "DELETE" }),
   progressBoard: (filters: { stageId?: string; q?: string; page?: number; pageSize?: number; profileIds?: string } = {}) =>
     apiFetch<ProgressBoardResponse>(`/progress-board?${queryString(filters)}`),
-  progressCandidates: (q = "", includeAdded = false) =>
-    apiFetch<{ events: ProgressCandidate[] }>(
-      `/progress-board/candidates?${new URLSearchParams({ q, includeAdded: String(includeAdded) })}`,
-    ),
+  progressCandidates: (q = "", includeAdded = false, profileIds = "") => {
+    const params = new URLSearchParams({ q, includeAdded: String(includeAdded) });
+    if (profileIds) params.set("profileIds", profileIds);
+    return apiFetch<{ events: ProgressCandidate[] }>(`/progress-board/candidates?${params}`);
+  },
   addProgressItem: (eventId: string) =>
     apiFetch<{ item: ProgressBoardItem }>("/progress-board/items", {
       method: "POST",
@@ -341,14 +344,23 @@ export const api = {
   savedFilters: () => apiFetch<{ filters: Array<{ id: string; name: string; filters: Partial<ResumeEventQuery> }> }>("/saved-filters"),
   createSavedFilter: (name: string, filters: Partial<ResumeEventQuery>) =>
     apiFetch("/saved-filters", { method: "POST", body: JSON.stringify({ name, filters }) }),
-  extensionTokens: () =>
+  extensionTokens: (profileIds?: string) =>
     apiFetch<{
-      tokens: Array<{ id: string; name: string; tokenPrefix: string; createdAt: string; lastUsedAt: string | null; revokedAt: string | null }>;
-    }>("/extension-tokens"),
-  createExtensionToken: (name: string) =>
+      tokens: Array<{
+        id: string;
+        name: string;
+        tokenPrefix: string;
+        createdAt: string;
+        lastUsedAt: string | null;
+        revokedAt: string | null;
+        userId?: string;
+        owner?: { id: string; email: string; displayName: string | null };
+      }>;
+    }>(`/extension-tokens${profileIds ? `?${queryString({ profileIds })}` : ""}`),
+  createExtensionToken: (name: string, profileId?: string) =>
     apiFetch<{ token: string; record: { id: string; name: string; tokenPrefix: string; createdAt: string } }>("/extension-tokens", {
       method: "POST",
-      body: JSON.stringify({ name }),
+      body: JSON.stringify({ name, ...(profileId ? { profileId } : {}) }),
     }),
   revokeExtensionToken: (id: string) => apiFetch<void>(`/extension-tokens/${id}`, { method: "DELETE" }),
   adminOverview: () => apiFetch<AdminOverview>("/admin/overview"),

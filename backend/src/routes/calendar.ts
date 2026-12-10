@@ -72,7 +72,7 @@ calendarRouter.post("/calendar/events", requireAuth, async (req, res, next) => {
   try {
     const input = calendarEventInputSchema.parse(req.body);
     const event = await createApplicationEvent(
-      req.user!.id,
+      req.user!,
       input.applicationId,
       {
         title: input.title,

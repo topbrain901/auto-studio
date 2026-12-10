@@ -23,7 +23,7 @@ import {
   isVisibleProgressStage,
   reconcileApplicationEventProgress,
 } from "../utils/progressBoard.js";
-import { isSelfOnlyScope, resolveProfileScope } from "../utils/profileScope.js";
+import { editableProfileId, resolveProfileScope, visibleOwnerWhere } from "../utils/profileScope.js";
 
 export const progressBoardRouter = Router();
 
@@ -121,9 +121,9 @@ async function resequenceItems(
 progressBoardRouter.get("/progress-board", requireAuth, async (req, res, next) => {
   try {
     const query = progressBoardQuerySchema.parse(req.query);
-    const userId = req.user!.id;
     const scope = await resolveProfileScope(query.profileIds, req.user!);
-    if (!isSelfOnlyScope(scope.ids, userId)) {
+    const boardOwnerId = editableProfileId(scope.ids, req.user!);
+    if (!boardOwnerId) {
       const q = query.q.trim();
       const requestedStatus = query.stageId?.startsWith("status:")
         ? query.stageId.slice("status:".length) as ApplicationStatus
@@ -187,7 +187,8 @@ progressBoardRouter.get("/progress-board", requireAuth, async (req, res, next) =
       }));
 
       res.json({
-        readOnly: true,
+        readOnly: req.user!.role !== "admin",
+        boardMode: "status",
         stages: APPLICATION_STATUSES.map((status, position) => ({
           id: `status:${status}`,
           name: status.toLowerCase().replaceAll("_", " ").replace(/^\w/, (letter) => letter.toUpperCase()),
@@ -208,6 +209,7 @@ progressBoardRouter.get("/progress-board", requireAuth, async (req, res, next) =
       });
       return;
     }
+    const userId = boardOwnerId;
     const stages = await ensureBuiltInProgressStages(userId);
     await reconcileApplicationEventProgress(userId, stages);
     const visibleStages = stages.filter(isVisibleProgressStage);
@@ -253,6 +255,7 @@ progressBoardRouter.get("/progress-board", requireAuth, async (req, res, next) =
 
     res.json({
       readOnly: false,
+      boardMode: "profile",
       stages: visibleStages.map(toProgressStageDto),
       items: pageResults.flatMap((result) => result.items.map(toProgressBoardItemDto)),
       pagination: Object.fromEntries(pageResults.map((result) => [
@@ -274,9 +277,10 @@ progressBoardRouter.get("/progress-board/candidates", requireAuth, async (req, r
   try {
     const query = progressBoardCandidatesQuerySchema.parse(req.query);
     const q = query.q.trim();
+    const scope = await resolveProfileScope(query.profileIds, req.user!);
     const events = await prisma.tailoredResumeEvent.findMany({
       where: {
-        userId: req.user!.id,
+        userId: { in: scope.ids },
         ...(query.includeAdded ? {} : { progressBoardItem: null }),
         ...(q
           ? {
@@ -301,13 +305,23 @@ progressBoardRouter.get("/progress-board/candidates", requireAuth, async (req, r
         extractedJobTitle: true,
         status: true,
         resumeFilename: true,
+        user: {
+          select: {
+            id: true,
+            email: true,
+            displayName: true,
+            interviewPrompt: true,
+            role: true,
+          },
+        },
       },
     });
     res.json({
-      events: events.map(({ extractedCompanyName, extractedJobTitle, ...event }) => ({
+      events: events.map(({ extractedCompanyName, extractedJobTitle, user, ...event }) => ({
         ...event,
         companyName: event.companyName || extractedCompanyName,
         jobTitle: event.jobTitle || extractedJobTitle,
+        owner: user,
       })),
     });
   } catch (error) {
@@ -318,7 +332,15 @@ progressBoardRouter.get("/progress-board/candidates", requireAuth, async (req, r
 progressBoardRouter.post("/progress-board/items", requireAuth, async (req, res, next) => {
   try {
     const input = createProgressBoardItemSchema.parse(req.body);
-    const userId = req.user!.id;
+    const eventOwner = await prisma.tailoredResumeEvent.findFirst({
+      where: { id: input.eventId, ...visibleOwnerWhere(req.user!) },
+      select: { userId: true },
+    });
+    if (!eventOwner) {
+      res.status(404).json({ error: "Resume event not found." });
+      return;
+    }
+    const userId = eventOwner.userId;
     const existingItem = await prisma.progressBoardItem.findFirst({
       where: { userId, eventId: input.eventId },
       select: { id: true },
@@ -378,26 +400,26 @@ progressBoardRouter.patch("/progress-board/items/:itemId", requireAuth, async (r
   try {
     const input = moveProgressBoardItemSchema.parse(req.body);
     const itemId = String(req.params.itemId || "");
-    const userId = req.user!.id;
 
     const result = await prisma.$transaction(async (tx) => {
+      const item = await tx.progressBoardItem.findFirst({
+        where: { id: itemId, ...visibleOwnerWhere(req.user!) },
+        select: {
+          id: true,
+          userId: true,
+          eventId: true,
+          stageId: true,
+          event: { select: { appliedAt: true } },
+        },
+      });
+      if (!item) return null;
+      const userId = item.userId;
       await ensureBuiltInProgressStages(userId, tx);
-      const [item, targetStage] = await Promise.all([
-        tx.progressBoardItem.findFirst({
-          where: { id: itemId, userId },
-          select: {
-            id: true,
-            eventId: true,
-            stageId: true,
-            event: { select: { appliedAt: true } },
-          },
-        }),
-        tx.progressStage.findFirst({
-          where: { id: input.stageId, userId },
-          select: { id: true, status: true, isSystem: true },
-        }),
-      ]);
-      if (!item || !targetStage) return null;
+      const targetStage = await tx.progressStage.findFirst({
+        where: { id: input.stageId, userId },
+        select: { id: true, status: true, isSystem: true },
+      });
+      if (!targetStage) return null;
 
       const targetItems = await tx.progressBoardItem.findMany({
         where: { userId, stageId: targetStage.id, id: { not: item.id } },
@@ -456,13 +478,13 @@ progressBoardRouter.patch("/progress-board/items/:itemId", requireAuth, async (r
 progressBoardRouter.delete("/progress-board/items/:itemId", requireAuth, async (req, res, next) => {
   try {
     const itemId = String(req.params.itemId || "");
-    const userId = req.user!.id;
     const deleted = await prisma.$transaction(async (tx) => {
       const item = await tx.progressBoardItem.findFirst({
-        where: { id: itemId, userId },
-        select: { id: true, stageId: true },
+        where: { id: itemId, ...visibleOwnerWhere(req.user!) },
+        select: { id: true, userId: true, stageId: true },
       });
       if (!item) return false;
+      const userId = item.userId;
       await tx.progressBoardItem.delete({ where: { id: item.id } });
       const siblings = await tx.progressBoardItem.findMany({
         where: { userId, stageId: item.stageId },
@@ -485,17 +507,19 @@ progressBoardRouter.delete("/progress-board/items/:itemId", requireAuth, async (
 progressBoardRouter.post("/progress-board/stages", requireAuth, async (req, res, next) => {
   try {
     const input = createProgressStageSchema.parse(req.body);
-    const userId = req.user!.id;
     const stage = await prisma.$transaction(async (tx) => {
+      const anchor = input.afterStageId
+        ? await tx.progressStage.findFirst({
+            where: { id: input.afterStageId, ...visibleOwnerWhere(req.user!) },
+            select: { userId: true, position: true },
+          })
+        : null;
+      if (input.afterStageId && !anchor) return null;
+      const userId = anchor?.userId ?? req.user!.id;
       await ensureBuiltInProgressStages(userId, tx);
       let position: number;
-      if (input.afterStageId) {
-        const afterStage = await tx.progressStage.findFirst({
-          where: { id: input.afterStageId, userId },
-          select: { position: true },
-        });
-        if (!afterStage) return null;
-        position = afterStage.position + 1;
+      if (anchor) {
+        position = anchor.position + 1;
         await tx.progressStage.updateMany({
           where: { userId, position: { gte: position } },
           data: { position: { increment: 1 } },
@@ -527,7 +551,7 @@ progressBoardRouter.patch("/progress-board/stages/:stageId", requireAuth, async 
     const input = updateProgressStageSchema.parse(req.body);
     const stageId = String(req.params.stageId || "");
     const stage = await prisma.progressStage.findFirst({
-      where: { id: stageId, userId: req.user!.id },
+      where: { id: stageId, ...visibleOwnerWhere(req.user!) },
     });
     if (!stage) {
       res.status(404).json({ error: "Progress stage not found." });
@@ -550,14 +574,14 @@ progressBoardRouter.patch("/progress-board/stages/:stageId", requireAuth, async 
 progressBoardRouter.delete("/progress-board/stages/:stageId", requireAuth, async (req, res, next) => {
   try {
     const stageId = String(req.params.stageId || "");
-    const userId = req.user!.id;
     const deleted = await prisma.$transaction(async (tx) => {
-      await ensureBuiltInProgressStages(userId, tx);
       const stage = await tx.progressStage.findFirst({
-        where: { id: stageId, userId },
-        select: { id: true, status: true, isSystem: true, position: true },
+        where: { id: stageId, ...visibleOwnerWhere(req.user!) },
+        select: { id: true, userId: true, status: true, isSystem: true, position: true },
       });
       if (!stage) return "missing" as const;
+      const userId = stage.userId;
+      await ensureBuiltInProgressStages(userId, tx);
       if (stage.isSystem || stage.status) return "system" as const;
 
       const items = await tx.progressBoardItem.findMany({

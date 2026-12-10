@@ -11,7 +11,7 @@ import {
   type DragEndEvent,
   type DragStartEvent,
 } from "@dnd-kit/core";
-import type { InterviewRoundType } from "@rorex/shared";
+import type { ApplicationStatus, InterviewRoundType } from "@rorex/shared";
 import { type FormEvent, type UIEvent, useCallback, useEffect, useState } from "react";
 import { CalendarEventModal } from "@/components/CalendarEventModal";
 import { api, type ProgressBoardItem, type ProgressBoardResponse, type ProgressStage } from "@/lib/api";
@@ -47,7 +47,7 @@ export function ProgressBoard({
   onBoardLoaded?: (board: ProgressBoardResponse) => void;
   profileIds: string;
 }) {
-  const [board, setBoard] = useState<ProgressBoardResponse>({ stages: [], items: [], pagination: {}, readOnly: true });
+  const [board, setBoard] = useState<ProgressBoardResponse>({ stages: [], items: [], pagination: {}, readOnly: true, boardMode: "profile" });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [activeItem, setActiveItem] = useState<ProgressBoardItem | null>(null);
@@ -88,6 +88,24 @@ export function ProgressBoard({
     if (!item || !event.over) return;
     const stageId = String(event.over.id);
     if (stageId === item.stageId) return;
+    if (stageId.startsWith("status:")) {
+      const status = stageId.slice("status:".length) as ApplicationStatus;
+      const previous = board;
+      setBoard((current) => ({
+        ...current,
+        items: current.items.map((entry) => entry.id === item.id
+          ? { ...entry, stageId, event: { ...entry.event, status } }
+          : entry),
+      }));
+      try {
+        await api.updateEvent(item.eventId, { status });
+        await loadBoard();
+      } catch (caught) {
+        setBoard(previous);
+        setError(caught instanceof Error ? caught.message : "Could not move the application.");
+      }
+      return;
+    }
     const previous = board;
     const position = board.pagination[stageId]?.total ?? destinationPosition(board.items, stageId);
     setBoard((current) => ({
@@ -151,8 +169,10 @@ export function ProgressBoard({
         <div>
           <h1>Progress</h1>
           <p className="sub">
-            {board.readOnly
-              ? "Viewing selected profiles by application status. Select only your profile to make changes."
+            {board.boardMode === "status"
+              ? board.readOnly
+                ? "Viewing selected profiles by application status. Select one profile to make changes."
+                : "Every selected profile, grouped by status. Drag a role to change its status, or choose one profile to edit that profile's custom steps."
               : "Move tracked roles from tailored through each application step."}
           </p>
         </div>
@@ -194,7 +214,7 @@ export function ProgressBoard({
                 onAddEvent={() => setEventStage(stage)}
               />
             ))}
-            {!board.readOnly ? (
+            {!board.readOnly && board.boardMode !== "status" ? (
               <AddStepColumn
                 open={addingStep}
                 name={newStepName}
@@ -215,7 +235,8 @@ export function ProgressBoard({
       {eventStage && !board.readOnly ? (
         <CalendarEventModal
           initialRoundType={roundTypeForStage(eventStage)}
-          targetStageId={eventStage.id}
+          targetStageId={eventStage.id.startsWith("status:") ? undefined : eventStage.id}
+          profileIds={profileIds}
           onClose={() => setEventStage(null)}
           onSaved={() => void loadBoard()}
         />
@@ -225,6 +246,7 @@ export function ProgressBoard({
           initialEvent={editingEvent.applicationEvent}
           initialApplicationId={editingEvent.item.eventId}
           fixedApplicationLabel={`${companyName(editingEvent.item)} — ${editingEvent.item.event.jobTitle || "Unknown role"}`}
+          profileIds={profileIds}
           onClose={() => setEditingEvent(null)}
           onSaved={() => void loadBoard()}
         />

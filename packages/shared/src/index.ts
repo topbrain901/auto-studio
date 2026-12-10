@@ -22,6 +22,7 @@ export const profileSummarySchema = authUserSchema.pick({
 
 export const updateInterviewPromptSchema = z.object({
   interviewPrompt: z.string().max(20_000),
+  profileId: z.string().trim().min(1).optional(),
 });
 export type UpdateInterviewPromptInput = z.infer<typeof updateInterviewPromptSchema>;
 
@@ -214,6 +215,7 @@ export const progressBoardResponseSchema = z.object({
   stages: z.array(progressStageSchema),
   items: z.array(progressBoardItemSchema),
   readOnly: z.boolean(),
+  boardMode: z.enum(["profile", "status"]),
   pagination: z.record(z.string(), z.object({
     page: z.number().int().positive(),
     pageSize: z.number().int().positive(),
@@ -229,6 +231,8 @@ export const progressBoardCandidateSchema = progressBoardEventSchema.pick({
   jobTitle: true,
   status: true,
   resumeFilename: true,
+}).extend({
+  owner: profileSummarySchema.optional(),
 });
 export type ProgressBoardCandidateDto = z.infer<typeof progressBoardCandidateSchema>;
 
@@ -255,6 +259,7 @@ export type ProgressBoardQuery = z.infer<typeof progressBoardQuerySchema>;
 export const progressBoardCandidatesQuerySchema = z.object({
   q: z.string().trim().max(240).optional().default(""),
   includeAdded: queryBooleanSchema.optional().default(false),
+  profileIds: z.string().trim().optional(),
 });
 export type ProgressBoardCandidatesQuery = z.infer<typeof progressBoardCandidatesQuerySchema>;
 
@@ -431,6 +436,7 @@ export const manualResumeEventSchema = z.object({
   notes: z.string().max(20000).nullable().optional(),
   resumeFilename: z.string().trim().min(1).max(240).optional(),
   resumeFile: resumeFilePayloadSchema.optional(),
+  profileId: z.string().trim().min(1).optional(),
 });
 export type ManualResumeEventInput = z.infer<typeof manualResumeEventSchema>;
 

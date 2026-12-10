@@ -2,17 +2,19 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   findMany: vi.fn(),
+  findUnique: vi.fn(),
 }));
 
 vi.mock("../db.js", () => ({
   prisma: {
     user: {
       findMany: mocks.findMany,
+      findUnique: mocks.findUnique,
     },
   },
 }));
 
-import { isSelfOnlyScope, resolveProfileScope, visibleOwnerWhere } from "./profileScope.js";
+import { editableProfileId, resolveProfileScope, resolveWritableProfileId, visibleOwnerWhere } from "./profileScope.js";
 
 const profiles = [
   { id: "user-1", email: "one@example.test", displayName: "One", interviewPrompt: "", role: "user" as const },
@@ -27,6 +29,10 @@ beforeEach(() => {
   mocks.findMany.mockImplementation(async (args?: { where?: { id?: string } }) => {
     const id = args?.where?.id;
     return id ? profiles.filter((profile) => profile.id === id) : profiles;
+  });
+  mocks.findUnique.mockImplementation(async (args?: { where?: { id?: string } }) => {
+    const id = args?.where?.id;
+    return profiles.find((profile) => profile.id === id) ?? null;
   });
 });
 
@@ -61,9 +67,19 @@ describe("profile scope", () => {
     expect(visibleOwnerWhere(admin)).toEqual({});
   });
 
-  it("identifies the signed-in user's private editing scope", () => {
-    expect(isSelfOnlyScope(["user-1"], "user-1")).toBe(true);
-    expect(isSelfOnlyScope(["user-1", "user-2"], "user-1")).toBe(false);
-    expect(isSelfOnlyScope(["user-2"], "user-1")).toBe(false);
+  it("lets an administrator edit any single profile and keeps a member on their own", () => {
+    expect(editableProfileId(["user-1"], admin)).toBe("user-1");
+    expect(editableProfileId(["user-1", "user-2"], admin)).toBeNull();
+    expect(editableProfileId(["user-1"], member)).toBe("user-1");
+    expect(editableProfileId(["user-2"], member)).toBeNull();
+  });
+
+  it("lets an administrator create records for another profile", async () => {
+    await expect(resolveWritableProfileId(admin, "user-1")).resolves.toBe("user-1");
+    await expect(resolveWritableProfileId(admin, "user-2")).resolves.toBe("user-2");
+    await expect(resolveWritableProfileId(admin)).resolves.toBe("user-2");
+    await expect(resolveWritableProfileId(member, "user-1")).resolves.toBe("user-1");
+    await expect(resolveWritableProfileId(member, "user-2")).rejects.toMatchObject({ status: 403 });
+    await expect(resolveWritableProfileId(admin, "missing")).rejects.toMatchObject({ status: 404 });
   });
 });

@@ -14,6 +14,7 @@ import {
   statusForRoundType,
   syncBoardItemToApplicationStatus,
 } from "../utils/progressBoard.js";
+import { visibleOwnerWhere, type ProfileViewer } from "../utils/profileScope.js";
 
 const TERMINAL_STATUSES: ApplicationStatus[] = ["OFFER", "REJECTED", "GHOSTED", "WITHDRAWN"];
 
@@ -64,17 +65,18 @@ function shouldAdvanceStatus(current: ApplicationStatus, roundType: InterviewRou
 }
 
 export async function createApplicationEvent(
-  userId: string,
+  actor: ProfileViewer,
   applicationId: string,
   input: CreateApplicationEventInput,
   targetStageId?: string,
 ) {
   return prisma.$transaction(async (tx) => {
     const application = await tx.tailoredResumeEvent.findFirst({
-      where: { id: applicationId, userId },
-      select: { id: true, status: true, appliedAt: true },
+      where: { id: applicationId, ...visibleOwnerWhere(actor) },
+      select: { id: true, status: true, appliedAt: true, userId: true },
     });
     if (!application) return null;
+    const userId = application.userId;
 
     if (targetStageId) {
       const moved = await moveBoardItemToStage(userId, application.id, targetStageId, tx);
@@ -118,7 +120,7 @@ export async function createApplicationEvent(
 }
 
 export async function updateApplicationEvent(
-  userId: string,
+  actor: ProfileViewer,
   applicationId: string,
   applicationEventId: string,
   input: UpdateApplicationEventInput,
@@ -128,15 +130,17 @@ export async function updateApplicationEvent(
       where: {
         id: applicationEventId,
         applicationId,
-        userId,
-        application: { userId },
+        ...visibleOwnerWhere(actor),
+        application: visibleOwnerWhere(actor),
       },
       select: {
         ...applicationEventSelect,
+        userId: true,
         application: { select: { status: true, appliedAt: true } },
       },
     });
     if (!event) return null;
+    const userId = event.userId;
 
     const startAt = input.startAt ?? event.startAt.toISOString();
     const endAt = input.endAt === undefined ? event.endAt?.toISOString() ?? null : input.endAt;
@@ -182,7 +186,7 @@ export async function updateApplicationEvent(
 }
 
 export async function deleteApplicationEvent(
-  userId: string,
+  actor: ProfileViewer,
   applicationId: string,
   applicationEventId: string,
 ) {
@@ -190,8 +194,8 @@ export async function deleteApplicationEvent(
     where: {
       id: applicationEventId,
       applicationId,
-      userId,
-      application: { userId },
+      ...visibleOwnerWhere(actor),
+      application: visibleOwnerWhere(actor),
     },
     select: { id: true },
   });

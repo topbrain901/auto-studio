@@ -58,6 +58,28 @@ export async function resolveProfileScope(value: unknown, viewer: ProfileViewer)
   return { ids: profiles.map((profile) => profile.id), profiles };
 }
 
-export function isSelfOnlyScope(ids: string[], currentUserId: string) {
-  return ids.length === 1 && ids[0] === currentUserId;
+/** The one profile whose workspace can be edited, or null when the selection spans several profiles. */
+export function editableProfileId(ids: string[], viewer: ProfileViewer) {
+  if (ids.length !== 1) return null;
+  const id = ids[0];
+  if (!id) return null;
+  if (id === viewer.id || canViewAllProfiles(viewer)) return id;
+  return null;
+}
+
+/** Profile that should own a newly created record. Administrators may name any profile. */
+export async function resolveWritableProfileId(viewer: ProfileViewer, requestedId?: string | null) {
+  const ownerId = requestedId?.trim() || viewer.id;
+  if (ownerId === viewer.id) return viewer.id;
+  if (!canViewAllProfiles(viewer)) {
+    throw Object.assign(new Error("You can only change your own profile."), { status: 403 });
+  }
+  const profile = await prisma.user.findUnique({
+    where: { id: ownerId },
+    select: { id: true },
+  });
+  if (!profile) {
+    throw Object.assign(new Error("Selected profile does not exist."), { status: 404 });
+  }
+  return profile.id;
 }

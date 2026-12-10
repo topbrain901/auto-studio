@@ -100,7 +100,7 @@ export function ApplicationCalendar({
           <h1>Calendar</h1>
           <p className="sub">
             {readOnly
-              ? "Viewing events for the selected profiles. Select only your profile to make changes."
+              ? "Viewing events for the selected profiles. Select one profile to make changes."
               : "Track interviews and application events you enter in Rorex."}
           </p>
         </div>
@@ -152,6 +152,7 @@ export function ApplicationCalendar({
           initialEnd={selection.endAt}
           initialAllDay={selection.allDay}
           initialRoundType="SCREENING"
+          profileIds={profileIds}
           onClose={() => setSelection(null)}
           onSaved={saved}
         />
@@ -159,6 +160,7 @@ export function ApplicationCalendar({
       {selectedEvent ? (
         <CalendarEventModal
           initialEvent={selectedEvent}
+          profileIds={profileIds}
           onClose={() => setSelectedEvent(null)}
           onSaved={saved}
         />

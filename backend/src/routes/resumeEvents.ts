@@ -38,7 +38,7 @@ import {
   PDF_MIME,
   sniffResumeExtension,
 } from "../utils/resumeFilename.js";
-import { resolveProfileScope, visibleOwnerWhere } from "../utils/profileScope.js";
+import { resolveProfileScope, resolveWritableProfileId, visibleOwnerWhere } from "../utils/profileScope.js";
 
 const MAX_RESUME_FILE_BYTES = 6 * 1024 * 1024;
 const MAX_SCREENSHOT_BYTES = 3 * 1024 * 1024;
@@ -524,7 +524,7 @@ resumeEventsRouter.get("/resume-events/:id/download", requireAuth, async (req, r
       });
       const filenameUpdate = filename !== event.resumeFilename ? { resumeFilename: filename } : {};
       const mimeUpdate = mimeType !== event.resumeMimeType ? { resumeMimeType: mimeType } : {};
-      if ((filenameUpdate.resumeFilename || mimeUpdate.resumeMimeType) && (event.userId ?? req.user!.id) === req.user!.id) {
+      if ((filenameUpdate.resumeFilename || mimeUpdate.resumeMimeType) && (!event.userId || event.userId === req.user!.id || req.user!.role === "admin")) {
         await prisma.tailoredResumeEvent.update({
           where: { id: event.id },
           data: { ...filenameUpdate, ...mimeUpdate },
@@ -545,7 +545,7 @@ resumeEventsRouter.get("/resume-events/:id/download", requireAuth, async (req, r
         mimeType: DOCX_MIME,
         sourceFilenames: [event.resumeFilename],
       });
-      if (filename !== event.resumeFilename && (event.userId ?? req.user!.id) === req.user!.id) {
+      if (filename !== event.resumeFilename && (!event.userId || event.userId === req.user!.id || req.user!.role === "admin")) {
         await prisma.tailoredResumeEvent.update({
           where: { id: event.id },
           data: { resumeFilename: filename },
@@ -643,6 +643,7 @@ resumeEventsRouter.get("/resume-events/applied-companies", requireAuth, async (r
 resumeEventsRouter.post("/resume-events", requireAuth, async (req, res, next) => {
   try {
     const input = manualResumeEventSchema.parse(req.body);
+    const ownerId = await resolveWritableProfileId(req.user!, input.profileId);
     const status = input.status || "APPLIED";
     const appliedAt = isAppliedStatus(status)
       ? input.appliedAt
@@ -660,7 +661,7 @@ resumeEventsRouter.post("/resume-events", requireAuth, async (req, res, next) =>
     const event = await prisma.$transaction(async (tx) => {
       const created = await tx.tailoredResumeEvent.create({
         data: {
-          userId: req.user!.id,
+          userId: ownerId,
           jobUrl: input.jobUrl || "",
           jobDescription: input.jobDescription || "",
           companyName: input.companyName,
@@ -691,7 +692,7 @@ resumeEventsRouter.post("/resume-events", requireAuth, async (req, res, next) =>
         },
         select: resumeEventDtoSelect,
       });
-      await syncBoardItemToApplicationStatus(req.user!.id, created.id, created.status, tx);
+      await syncBoardItemToApplicationStatus(ownerId, created.id, created.status, tx);
       return created;
     });
     res.status(201).json({ event: toResumeEventDto(event) });
@@ -1026,9 +1027,10 @@ resumeEventsRouter.patch("/resume-events/:id", requireAuth, async (req, res, nex
     const id = String(req.params.id || "");
     const input = updateApplicationSchema.parse(req.body);
     const existing = await prisma.tailoredResumeEvent.findFirst({
-      where: { id, userId: req.user!.id },
+      where: { id, ...visibleOwnerWhere(req.user!) },
       select: {
         id: true,
+        userId: true,
         status: true,
         appliedAt: true,
         companyName: true,
@@ -1095,7 +1097,7 @@ resumeEventsRouter.patch("/resume-events/:id", requireAuth, async (req, res, nex
         select: resumeEventDtoSelect,
       });
       if (input.status !== undefined && input.status !== existing.status) {
-        await syncBoardItemToApplicationStatus(req.user!.id, existing.id, input.status, tx);
+        await syncBoardItemToApplicationStatus(existing.userId ?? req.user!.id, existing.id, input.status, tx);
       }
       return updatedEvent;
     });
@@ -1109,7 +1111,7 @@ resumeEventsRouter.delete("/resume-events/:id", requireAuth, async (req, res, ne
   try {
     const id = String(req.params.id || "");
     const existing = await prisma.tailoredResumeEvent.findFirst({
-      where: { id, userId: req.user!.id },
+      where: { id, ...visibleOwnerWhere(req.user!) },
       select: { id: true },
     });
     if (!existing) {
@@ -1128,7 +1130,7 @@ resumeEventsRouter.post("/resume-events/:id/events", requireAuth, async (req, re
   try {
     const id = String(req.params.id || "");
     const input = createApplicationEventSchema.parse(req.body);
-    const event = await createApplicationEvent(req.user!.id, id, input);
+    const event = await createApplicationEvent(req.user!, id, input);
     if (!event) {
       res.status(404).json({ error: "Resume event not found." });
       return;
@@ -1144,7 +1146,7 @@ resumeEventsRouter.patch("/resume-events/:id/events/:applicationEventId", requir
     const id = String(req.params.id || "");
     const applicationEventId = String(req.params.applicationEventId || "");
     const input = updateApplicationEventSchema.parse(req.body);
-    const event = await updateApplicationEvent(req.user!.id, id, applicationEventId, input);
+    const event = await updateApplicationEvent(req.user!, id, applicationEventId, input);
     if (!event) {
       res.status(404).json({ error: "Application event not found." });
       return;
@@ -1159,7 +1161,7 @@ resumeEventsRouter.delete("/resume-events/:id/events/:applicationEventId", requi
   try {
     const id = String(req.params.id || "");
     const applicationEventId = String(req.params.applicationEventId || "");
-    const deleted = await deleteApplicationEvent(req.user!.id, id, applicationEventId);
+    const deleted = await deleteApplicationEvent(req.user!, id, applicationEventId);
     if (!deleted) {
       res.status(404).json({ error: "Application event not found." });
       return;

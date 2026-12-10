@@ -85,6 +85,8 @@ type ExtensionToken = {
   createdAt: string;
   lastUsedAt: string | null;
   revokedAt: string | null;
+  userId?: string;
+  owner?: { id: string; email: string; displayName: string | null };
 };
 type ManualEditorState =
   | { mode: "create" }
@@ -434,7 +436,7 @@ export function DashboardClient() {
         api.stats(selected),
         api.events(scopedFilters),
         api.savedFilters(),
-        api.extensionTokens(),
+        api.extensionTokens(selected),
       ]);
       setUser(me.user);
       setProfiles(profileResult.profiles);
@@ -519,9 +521,30 @@ export function DashboardClient() {
     setSelectedEvent((current) => (current ? applyOwner(current) : current));
   }
 
-  async function saveInterviewPrompt(interviewPrompt: string) {
-    const result = await api.updateInterviewPrompt(interviewPrompt);
-    rememberInterviewPrompt(result.user);
+  async function saveInterviewPrompt(interviewPrompt: string, profileId: string) {
+    const result = await api.updateInterviewPrompt(interviewPrompt, profileId);
+    if (!user || result.user.id === user.id) {
+      rememberInterviewPrompt(result.user);
+      return;
+    }
+    setProfiles((current) => current.map((profile) => (
+      profile.id === result.user.id
+        ? {
+            ...profile,
+            email: result.user.email,
+            displayName: result.user.displayName,
+            interviewPrompt: result.user.interviewPrompt,
+            role: result.user.role,
+          }
+        : profile
+    )));
+    const applyOwner = (event: ResumeEventDto) => (
+      event.owner.id === result.user.id
+        ? { ...event, owner: { ...event.owner, interviewPrompt: result.user.interviewPrompt } }
+        : event
+    );
+    setEvents((current) => current.map(applyOwner));
+    setSelectedEvent((current) => (current ? applyOwner(current) : current));
   }
 
   async function copyApplicationMaterial(event: ResumeEventDto, mode: "jd" | "resume" | "pack") {
@@ -607,14 +630,17 @@ export function DashboardClient() {
     setEventEditor(null);
     setError("");
     try {
-      const [nextStats, eventResult] = await Promise.all([
+      const [nextStats, eventResult, tokenResult] = await Promise.all([
         api.stats(selected),
         api.events({ ...nextFilters, profileIds: selected }),
+        api.extensionTokens(selected),
       ]);
       setStats(nextStats);
       setEvents(eventResult.events);
       setTotal(eventResult.total);
       setTotalPages(eventResult.totalPages);
+      setTokens(tokenResult.tokens);
+      setNewExtensionToken("");
       setBoardRefreshToken((current) => current + 1);
     } catch (err) {
       if (handleAuthError(err)) return;
@@ -709,9 +735,10 @@ export function DashboardClient() {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     const formElement = event.currentTarget;
-    const result = await api.createExtensionToken(String(form.get("name") || "Chrome Extension"));
+    const profileId = String(form.get("profileId") || "");
+    const result = await api.createExtensionToken(String(form.get("name") || "Chrome Extension"), profileId || undefined);
     setNewExtensionToken(result.token);
-    const tokenResult = await api.extensionTokens();
+    const tokenResult = await api.extensionTokens(profileQuery(selectedProfileIds, profiles));
     setTokens(tokenResult.tokens);
     formElement.reset();
   }
@@ -826,7 +853,8 @@ export function DashboardClient() {
   const initials = (user?.displayName || user?.email || "?").slice(0, 2);
   const accountName = user?.displayName || user?.email.split("@")[0] || "Your account";
   const isAdmin = user?.role === "admin";
-  const canEdit = selectedProfileIds.length === 1 && selectedProfileIds[0] === user?.id;
+  const managedProfiles = profiles.filter((profile) => selectedProfileIds.includes(profile.id));
+  const canEdit = isAdmin || (managedProfiles.length === 1 && managedProfiles[0]?.id === user?.id);
   const selectedProfilesLabel = !isAdmin
     ? accountName
     : selectedProfileIds.length === profiles.length
@@ -905,7 +933,10 @@ export function DashboardClient() {
             element={
               <History
                 canEdit={canEdit}
+                isAdmin={isAdmin}
                 currentUserId={user?.id}
+                ownerChoices={isAdmin && managedProfiles.length > 1 ? managedProfiles : []}
+                defaultOwnerId={isAdmin && managedProfiles.length === 1 ? managedProfiles[0]?.id : undefined}
                 events={events}
                 total={total}
                 totalPages={totalPages}
@@ -975,15 +1006,16 @@ export function DashboardClient() {
                 tokens={tokens}
                 newExtensionToken={newExtensionToken}
                 createExtensionToken={createExtensionToken}
+                profiles={managedProfiles}
                 revokeToken={async (id) => {
                   await api.revokeExtensionToken(id);
-                  const result = await api.extensionTokens();
+                  const result = await api.extensionTokens(profileQuery(selectedProfileIds, profiles));
                   setTokens(result.tokens);
                 }}
               />
             }
           />
-          <Route path="settings" element={<Settings user={user} onSaveInterviewPrompt={saveInterviewPrompt} />} />
+          <Route path="settings" element={<Settings sessionUser={user} profiles={managedProfiles} onSaveInterviewPrompt={saveInterviewPrompt} />} />
           <Route path="*" element={<Navigate to="overview" replace />} />
         </Routes>
       </main>
@@ -999,7 +1031,7 @@ export function DashboardClient() {
         >
           <JobDetailPane
             event={selectedEvent}
-            currentUserId={user?.id}
+            canEdit={isAdmin || selectedEvent.owner.id === user?.id}
             isLoadingDetail={loadingDetailId === selectedEvent.id}
             downloadResumeFile={downloadResumeFile}
             downloadingEventId={downloadingEventId}
@@ -1511,7 +1543,10 @@ function LeaderboardColumn({
 
 function History({
   canEdit,
+  isAdmin,
   currentUserId,
+  ownerChoices,
+  defaultOwnerId,
   events,
   total,
   totalPages,
@@ -1545,7 +1580,10 @@ function History({
   copyApplicationMaterial,
 }: {
   canEdit: boolean;
+  isAdmin: boolean;
   currentUserId: string | undefined;
+  ownerChoices: ProfileSummary[];
+  defaultOwnerId?: string;
   events: ResumeEventDto[];
   total: number;
   totalPages: number;
@@ -1638,6 +1676,8 @@ function History({
         <ManualResumeHistoryForm
           mode={manualEditor.mode}
           event={manualEditor.mode === "edit" ? manualEditor.event : null}
+          ownerChoices={ownerChoices}
+          defaultOwnerId={defaultOwnerId}
           onCancel={closeManualEditor}
           onCreate={createManualHistory}
           onUpdate={updateManualHistory}
@@ -1740,7 +1780,7 @@ function History({
                   const title = event.jobTitle || event.extractedJobTitle || "Unknown";
                   const when = event.appliedAt || event.createdAt;
                   const board = jobBoardLabel(event.jobUrl);
-                  const rowCanEdit = event.owner.id === currentUserId;
+                  const rowCanEdit = isAdmin || event.owner.id === currentUserId;
                   return (
                   <tr key={event.id} className={selectedEvent?.id === event.id ? "selected" : ""} onClick={() => void selectEvent(event)}>
                     <td className="col-no faint">{from + index}</td>
@@ -1936,29 +1976,38 @@ function readResumeFile(file: File): Promise<NonNullable<ManualResumeEventInput[
 function ManualResumeHistoryForm({
   mode,
   event,
+  ownerChoices,
+  defaultOwnerId,
   onCancel,
   onCreate,
   onUpdate,
 }: {
   mode: "create" | "edit";
   event: ResumeEventDto | null;
+  ownerChoices: ProfileSummary[];
+  defaultOwnerId?: string;
   onCancel: () => void;
   onCreate: (payload: ManualResumeEventInput) => Promise<void>;
   onUpdate: (id: string, payload: ManualResumeEventInput) => Promise<void>;
 }) {
   const [state, setState] = useState<ManualFormState>(() => manualFormState(event));
+  const [ownerId, setOwnerId] = useState(defaultOwnerId || ownerChoices[0]?.id || "");
   const [resumeFile, setResumeFile] = useState<File | null>(null);
   const [fileError, setFileError] = useState("");
   const [saving, setSaving] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const eventId = event?.id || "";
+  const ownerChoiceKey = ownerChoices.map((profile) => profile.id).join(",");
 
   useEffect(() => {
     setState(manualFormState(event));
+    setOwnerId(defaultOwnerId || ownerChoices[0]?.id || "");
     setResumeFile(null);
     setFileError("");
     if (fileInputRef.current) fileInputRef.current.value = "";
-  }, [eventId]);
+    // Reset only when the edited row or the available profiles change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [defaultOwnerId, eventId, ownerChoiceKey]);
 
   function updateField<K extends keyof ManualFormState>(key: K, value: ManualFormState[K]) {
     setState((current) => ({ ...current, [key]: value }));
@@ -1972,7 +2021,10 @@ function ManualResumeHistoryForm({
       const payload = buildManualPayload(state);
       if (resumeFile) payload.resumeFile = await readResumeFile(resumeFile);
       if (mode === "edit" && event) await onUpdate(event.id, payload);
-      else await onCreate(payload);
+      else {
+        if (ownerId) payload.profileId = ownerId;
+        await onCreate(payload);
+      }
     } catch (error) {
       setFileError(error instanceof Error ? error.message : "Could not attach the selected resume.");
     } finally {
@@ -1992,6 +2044,16 @@ function ManualResumeHistoryForm({
         </button>
       </div>
       <form className="manual-history-form" onSubmit={submit}>
+        {mode === "create" && ownerChoices.length > 1 ? (
+          <label className="field">
+            Profile
+            <select className="select" value={ownerId} onChange={(change) => setOwnerId(change.target.value)}>
+              {ownerChoices.map((profile) => (
+                <option key={profile.id} value={profile.id}>{profileLabel(profile)}</option>
+              ))}
+            </select>
+          </label>
+        ) : null}
         <label className="field">
           Company
           <input className="input" required value={state.companyName} onChange={(change) => updateField("companyName", change.target.value)} />
@@ -2107,7 +2169,7 @@ function ManualResumeHistoryForm({
 
 function JobDetailPane({
   event,
-  currentUserId,
+  canEdit,
   isLoadingDetail,
   downloadResumeFile,
   downloadingEventId,
@@ -2119,7 +2181,7 @@ function JobDetailPane({
   editApplicationEvent,
 }: {
   event: ResumeEventDto | null;
-  currentUserId: string | undefined;
+  canEdit: boolean;
   isLoadingDetail: boolean;
   downloadResumeFile: (event: ResumeEventDto) => Promise<void>;
   downloadingEventId: string | null;
@@ -2153,7 +2215,6 @@ function JobDetailPane({
     );
   }
 
-  const canEdit = event.owner.id === currentUserId;
   const contactDirty =
     recruiterName !== (event.recruiterName || "") ||
     recruiterEmail !== (event.recruiterEmail || "") ||
@@ -2539,15 +2600,26 @@ function formatBytes(value: number | null) {
 
 function ExtensionSetup({
   tokens,
+  profiles,
   newExtensionToken,
   createExtensionToken,
   revokeToken,
 }: {
   tokens: ExtensionToken[];
+  profiles: ProfileSummary[];
   newExtensionToken: string;
   createExtensionToken: (event: FormEvent<HTMLFormElement>) => Promise<void>;
   revokeToken: (id: string) => Promise<void>;
 }) {
+  const [profileId, setProfileId] = useState(profiles[0]?.id || "");
+  const profileKey = profiles.map((profile) => profile.id).join(",");
+
+  useEffect(() => {
+    setProfileId((current) => profiles.some((profile) => profile.id === current) ? current : (profiles[0]?.id || ""));
+    // Follow the selected profiles without resetting a valid choice on every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [profileKey]);
+
   return (
     <div>
       <div className="page-head">
@@ -2555,6 +2627,7 @@ function ExtensionSetup({
           <h1>Extension Setup</h1>
           <p className="sub">
             Use API URL <strong className="mono">{API_URL}</strong> in the extension settings.
+            {profiles.length === 1 ? <> Tokens belong to {profileLabel(profiles[0]!)}.</> : null}
           </p>
         </div>
       </div>
@@ -2565,6 +2638,18 @@ function ExtensionSetup({
             <h3>Create extension token</h3>
           </div>
           <form className="card-body form-grid" onSubmit={createExtensionToken}>
+            {profiles.length > 1 ? (
+              <label className="field">
+                Profile
+                <select className="select" name="profileId" value={profileId} onChange={(change) => setProfileId(change.target.value)}>
+                  {profiles.map((profile) => (
+                    <option key={profile.id} value={profile.id}>{profileLabel(profile)}</option>
+                  ))}
+                </select>
+              </label>
+            ) : (
+              <input type="hidden" name="profileId" value={profiles[0]?.id || ""} />
+            )}
             <label className="field">
               Token name
               <input className="input" name="name" defaultValue="Chrome Extension" />
@@ -2591,6 +2676,7 @@ function ExtensionSetup({
                 <div>
                   <span className="cell-main">{token.name}</span>
                   <span className="cell-sub mono">
+                    {profiles.length > 1 && token.owner ? `${token.owner.displayName || token.owner.email} · ` : ""}
                     {token.tokenPrefix}... · created {new Date(token.createdAt).toLocaleDateString()}
                     {token.lastUsedAt ? ` · last used ${new Date(token.lastUsedAt).toLocaleDateString()}` : ""}
                   </span>
@@ -2615,28 +2701,44 @@ function ExtensionSetup({
 /* ---------------- Settings ---------------- */
 
 function Settings({
-  user,
+  sessionUser,
+  profiles,
   onSaveInterviewPrompt,
 }: {
-  user: AuthUser | null;
-  onSaveInterviewPrompt: (interviewPrompt: string) => Promise<void>;
+  sessionUser: AuthUser | null;
+  profiles: ProfileSummary[];
+  onSaveInterviewPrompt: (interviewPrompt: string, profileId: string) => Promise<void>;
 }) {
-  const [prompt, setPrompt] = useState(user?.interviewPrompt || "");
+  const profileKey = profiles.map((profile) => profile.id).join(",");
+  const [profileId, setProfileId] = useState(profiles[0]?.id || sessionUser?.id || "");
+  const profile = profiles.find((item) => item.id === profileId) || profiles[0] || null;
+  const [prompt, setPrompt] = useState(profile?.interviewPrompt || "");
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [saveError, setSaveError] = useState("");
 
   useEffect(() => {
-    setPrompt(user?.interviewPrompt || "");
-  }, [user?.id, user?.interviewPrompt]);
+    setProfileId((current) => profiles.some((item) => item.id === current) ? current : (profiles[0]?.id || ""));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [profileKey]);
+
+  useEffect(() => {
+    setPrompt(profile?.interviewPrompt || "");
+    setSaved(false);
+    setSaveError("");
+    // Switching profiles reloads that profile's prompt. A successful save writes the
+    // same profile id back, so this does not clear the saved confirmation.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [profile?.id]);
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!profile) return;
     setSaving(true);
     setSaved(false);
     setSaveError("");
     try {
-      await onSaveInterviewPrompt(prompt);
+      await onSaveInterviewPrompt(prompt, profile.id);
       setSaved(true);
     } catch (err) {
       setSaveError(err instanceof Error ? err.message : "Could not save the interview prompt.");
@@ -2644,6 +2746,8 @@ function Settings({
       setSaving(false);
     }
   }
+
+  const profileName = profile?.displayName || profile?.email || "this account";
 
   return (
     <div>
@@ -2658,10 +2762,20 @@ function Settings({
           <div className="card-head">
             <div>
               <h3>Interview prompt</h3>
-              <span className="card-subtitle">Saved for {user?.displayName || user?.email || "this account"} and appended when you copy JD + Resume + Prompt.</span>
+              <span className="card-subtitle">Saved for {profileName} and appended when you copy JD + Resume + Prompt.</span>
             </div>
           </div>
           <form className="card-body form-grid" onSubmit={(event) => void save(event)}>
+            {profiles.length > 1 ? (
+              <label className="field">
+                Profile
+                <select className="select" value={profile?.id || ""} onChange={(change) => setProfileId(change.target.value)}>
+                  {profiles.map((item) => (
+                    <option key={item.id} value={item.id}>{profileLabel(item)}</option>
+                  ))}
+                </select>
+              </label>
+            ) : null}
             <textarea
               className="textarea"
               rows={8}
@@ -2673,10 +2787,10 @@ function Settings({
               }}
             />
             <div className="detail-actions">
-              <button className="button" type="submit" disabled={saving || prompt === (user?.interviewPrompt || "")}>
+              <button className="button" type="submit" disabled={!profile || saving || prompt === (profile?.interviewPrompt || "")}>
                 {saving ? "Saving…" : "Save prompt"}
               </button>
-              {saved ? <span className="faint">Saved for this account.</span> : null}
+              {saved ? <span className="faint">Saved for {profileName}.</span> : null}
               {saveError ? <span className="error">{saveError}</span> : null}
             </div>
           </form>
@@ -2684,20 +2798,20 @@ function Settings({
         <section className="panel">
           <div className="card-head">
             <h3>Account</h3>
-            {user?.role === "admin" ? <span className="badge green">admin</span> : <span className="badge gray">{user?.role}</span>}
+            {profile?.role === "admin" ? <span className="badge green">admin</span> : <span className="badge gray">{profile?.role}</span>}
           </div>
           <dl className="detail-rows">
             <div className="detail-row">
               <dt>Email</dt>
-              <dd>{user?.email}</dd>
+              <dd>{profile?.email}</dd>
             </div>
             <div className="detail-row">
               <dt>Display name</dt>
-              <dd>{user?.displayName || <span className="faint">Not set</span>}</dd>
+              <dd>{profile?.displayName || <span className="faint">Not set</span>}</dd>
             </div>
             <div className="detail-row">
               <dt>Role</dt>
-              <dd>{user?.role}</dd>
+              <dd>{profile?.role}</dd>
             </div>
           </dl>
         </section>

@@ -31,7 +31,9 @@ const OUTCOME_LABELS: Record<InterviewOutcome, string> = {
 type EditableEvent = CalendarEventDto | ApplicationEventDto;
 
 function candidateLabel(candidate: ProgressCandidate) {
-  return `${candidate.companyName || "Unknown company"} — ${candidate.jobTitle || "Unknown role"}`;
+  const role = `${candidate.companyName || "Unknown company"} — ${candidate.jobTitle || "Unknown role"}`;
+  const owner = candidate.owner?.displayName || candidate.owner?.email;
+  return owner ? `${role} · ${owner}` : role;
 }
 
 export function toCalendarInputValue(value: string | null, allDay = false) {
@@ -73,6 +75,7 @@ export function CalendarEventModal({
   fixedApplicationLabel,
   initialRoundType = "OTHER",
   targetStageId,
+  profileIds = "",
   onClose,
   onSaved,
 }: {
@@ -84,6 +87,7 @@ export function CalendarEventModal({
   fixedApplicationLabel?: string;
   initialRoundType?: InterviewRoundType;
   targetStageId?: string;
+  profileIds?: string;
   onClose: () => void;
   onSaved: () => void;
 }) {
@@ -118,7 +122,7 @@ export function CalendarEventModal({
     let active = true;
     setSearching(true);
     const timer = window.setTimeout(() => {
-      api.progressCandidates(search, true)
+      api.progressCandidates(search, true, profileIds)
         .then((result) => {
           if (active) setSearchResults(result.events);
         })
@@ -133,7 +137,7 @@ export function CalendarEventModal({
       active = false;
       window.clearTimeout(timer);
     };
-  }, [applicationLocked, search]);
+  }, [applicationLocked, profileIds, search]);
 
   function selectApplication(candidate: ProgressCandidate) {
     setApplicationId(candidate.id);

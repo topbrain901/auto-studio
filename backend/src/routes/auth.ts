@@ -5,6 +5,7 @@ import { hashPassword, verifyPassword } from "../auth/password.js";
 import { issueRefreshToken, revokeRefreshToken, rotateRefreshToken, signAccessToken } from "../auth/jwt.js";
 import { requireAuth } from "../auth/middleware.js";
 import { ensureBuiltInProgressStages } from "../utils/progressBoard.js";
+import { resolveWritableProfileId } from "../utils/profileScope.js";
 
 export const REFRESH_COOKIE = "rorex_refresh";
 
@@ -117,8 +118,9 @@ authRouter.post("/logout", async (req, res, next) => {
 authRouter.patch("/interview-prompt", requireAuth, async (req, res, next) => {
   try {
     const input = updateInterviewPromptSchema.parse(req.body);
+    const ownerId = await resolveWritableProfileId(req.user!, input.profileId);
     const user = await prisma.user.update({
-      where: { id: req.user!.id },
+      where: { id: ownerId },
       data: { interviewPrompt: input.interviewPrompt },
     });
     res.json({ user: publicUser(user) });
