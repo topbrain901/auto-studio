@@ -22,3 +22,9 @@ services:
         value: 15m
       - key: REFRESH_TOKEN_TTL_DAYS
         value: "30"
+      - key: WEB_APP_URL
+        value: https://rorex.space
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false

@@ -213,7 +213,7 @@ export function ApplicationCalendar({
     if (!status?.clientId || !identity) {
       setError(status?.clientId
         ? "Google sign-in is still loading. Try again."
-        : "Google sign-in is not configured on this server.");
+        : `Add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET on the server, and allow ${window.location.origin} as a Google JavaScript origin.`);
       return;
     }
     identity.initCodeClient({
@@ -349,7 +349,11 @@ export function ApplicationCalendar({
               </li>
             ))}
           </ul>
-          {status && !status.connected ? (
+          {status && !status.clientId ? (
+            <p className="calendar-source-note">
+              Google sign-in needs GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET on the server. Allow {window.location.origin} as a JavaScript origin.
+            </p>
+          ) : status && !status.connected ? (
             <p className="calendar-source-note">
               Use the Google account you already use for Gmail. One prompt grants calendar access.
             </p>
