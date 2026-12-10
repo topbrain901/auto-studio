@@ -29,51 +29,6 @@ function eventTitle(event: CalendarEventDto) {
   return [event.companyName, event.jobTitle].filter(Boolean).join(" — ") || event.title;
 }
 
-declare global {
-  interface Window {
-    google?: {
-      accounts?: {
-        oauth2?: {
-          initCodeClient: (config: {
-            client_id: string;
-            scope: string;
-            ux_mode: "popup";
-            select_account?: boolean;
-            callback: (response: GoogleCodeResponse) => void;
-            error_callback?: () => void;
-          }) => { requestCode: () => void };
-        };
-      };
-    };
-  }
-}
-
-type GoogleCodeResponse = {
-  code?: string;
-  error?: string;
-  error_description?: string;
-};
-
-function loadGoogleIdentity() {
-  const google = window.google;
-  if (google?.accounts?.oauth2) return Promise.resolve();
-  return new Promise<void>((resolve, reject) => {
-    const existing = document.querySelector<HTMLScriptElement>("script[data-google-identity]");
-    if (existing) {
-      existing.addEventListener("load", () => resolve(), { once: true });
-      existing.addEventListener("error", () => reject(new Error("Google sign-in failed to load.")), { once: true });
-      return;
-    }
-    const script = document.createElement("script");
-    script.src = "https://accounts.google.com/gsi/client";
-    script.async = true;
-    script.dataset.googleIdentity = "true";
-    script.onload = () => resolve();
-    script.onerror = () => reject(new Error("Google sign-in failed to load."));
-    document.head.appendChild(script);
-  });
-}
-
 function GoogleSignInButton({ onClick }: { onClick: () => void }) {
   return (
     <button className="google-signin" type="button" onClick={onClick}>
@@ -139,11 +94,6 @@ export function ApplicationCalendar({
   }, [searchParams, setSearchParams]);
 
   useEffect(() => {
-    if (!status?.clientId) return;
-    void loadGoogleIdentity().catch(() => undefined);
-  }, [status?.clientId]);
-
-  useEffect(() => {
     let active = true;
     api.googleCalendarStatus()
       .then((next) => {
@@ -207,37 +157,21 @@ export function ApplicationCalendar({
     onBoardChanged?.();
   }
 
-  function signInWithGoogle() {
+  async function signInWithGoogle() {
     setError("");
-    const identity = window.google?.accounts?.oauth2;
-    if (!status?.clientId || !identity) {
-      setError(status?.clientId
-        ? "Google sign-in is still loading. Try again."
-        : `Add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET on the server, and allow ${window.location.origin} as a Google JavaScript origin.`);
+    if (status && !status.configured) {
+      setError("Google sign-in is not set up on the server yet. Add the Google client id and secret, then try again.");
       return;
     }
-    identity.initCodeClient({
-      client_id: status.clientId,
-      scope: "openid email https://www.googleapis.com/auth/calendar",
-      ux_mode: "popup",
-      select_account: true,
-      callback: (response: GoogleCodeResponse) => {
-        if (!response.code) {
-          setError(response.error_description || "Google sign-in was cancelled.");
-          return;
-        }
-        void api.googleSignIn(response.code)
-          .then((next) => {
-            setStatus(next);
-            setNotice(`Signed in as ${next.email || "your Google account"}. Calendars are syncing.`);
-            setSyncGeneration((current) => current + 1);
-          })
-          .catch((caught) => {
-            setError(caught instanceof Error ? caught.message : "Google sign-in could not connect the calendar.");
-          });
-      },
-      error_callback: () => setError("Google sign-in was closed before calendar access was allowed."),
-    }).requestCode();
+    const tab = window.open("", "_blank");
+    try {
+      const result = await api.googleConnectUrl();
+      if (tab) tab.location.href = result.url;
+      else window.location.assign(result.url);
+    } catch (caught) {
+      tab?.close();
+      setError(caught instanceof Error ? caught.message : "Google sign-in could not open.");
+    }
   }
 
   async function disconnectGoogle() {
@@ -300,7 +234,7 @@ export function ApplicationCalendar({
               {syncing ? "Syncing…" : "Sync"}
             </button>
           ) : (
-            <GoogleSignInButton onClick={signInWithGoogle} />
+            <GoogleSignInButton onClick={() => void signInWithGoogle()} />
           )}
           {!readOnly ? (
             <button className="button secondary" type="button" onClick={() => setSelection(defaultSelection())}>
@@ -349,13 +283,9 @@ export function ApplicationCalendar({
               </li>
             ))}
           </ul>
-          {status && !status.clientId ? (
+          {status && !status.connected ? (
             <p className="calendar-source-note">
-              Google sign-in needs GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET on the server. Allow {window.location.origin} as a JavaScript origin.
-            </p>
-          ) : status && !status.connected ? (
-            <p className="calendar-source-note">
-              Use the Google account you already use for Gmail. One prompt grants calendar access.
+              Sign in with Google opens a new tab. Allow calendar access and every calendar on that account is imported.
             </p>
           ) : null}
           {status?.connected ? (

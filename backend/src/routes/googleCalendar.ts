@@ -9,6 +9,7 @@ import {
   finishGoogleOAuth,
   googleCalendarStatus,
   googleConnectUrl,
+  googleRedirectUri,
   setGoogleCalendarSelected,
   syncGoogleRange,
   updateGoogleEvent,
@@ -72,7 +73,9 @@ googleCalendarRouter.post("/calendar/google/signin", requireAuth, async (req, re
 googleCalendarRouter.post("/calendar/google/connect", requireAuth, async (req, res, next) => {
   try {
     const origin = req.get("origin");
-    res.json({ url: await googleConnectUrl(req.user!.id, origin ? `${origin}/dashboard/calendar` : undefined) });
+    const protocol = req.get("x-forwarded-proto")?.split(",")[0]?.trim() || req.protocol;
+    const redirectUri = googleRedirectUri(req.get("host") || undefined, protocol);
+    res.json({ url: await googleConnectUrl(req.user!.id, origin ? `${origin}/dashboard/calendar` : undefined, redirectUri) });
   } catch (error) {
     next(error);
   }

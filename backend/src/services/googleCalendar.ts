@@ -58,8 +58,9 @@ export function googleConfigured() {
   return Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET);
 }
 
-export function googleRedirectUri() {
+export function googleRedirectUri(host?: string, protocol?: string) {
   if (env.GOOGLE_REDIRECT_URI) return env.GOOGLE_REDIRECT_URI;
+  if (host) return `${protocol || "https"}://${host}/auth/google/callback`;
   return `http://localhost:${env.API_PORT}/auth/google/callback`;
 }
 
@@ -99,7 +100,7 @@ function httpError(status: number, message: string) {
 
 function assertConfigured() {
   if (!googleConfigured()) {
-    throw httpError(503, "Google Calendar is not configured. Add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET.");
+    throw httpError(503, "Google sign-in is not set up on the server yet. Add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET, then try again.");
   }
 }
 
@@ -207,13 +208,13 @@ export function safeCalendarReturn(value: unknown) {
   }
 }
 
-export async function googleConnectUrl(userId: string, returnTo?: string) {
+export async function googleConnectUrl(userId: string, returnTo?: string, redirectUri = googleRedirectUri()) {
   assertConfigured();
   const state = jwt.sign(
     {
       purpose: "google-oauth",
       sub: userId,
-      redirectUri: googleRedirectUri(),
+      redirectUri,
       returnTo: safeCalendarReturn(returnTo),
     },
     await encryptionSecret(),
@@ -221,7 +222,7 @@ export async function googleConnectUrl(userId: string, returnTo?: string) {
   );
   const url = new URL("https://accounts.google.com/o/oauth2/v2/auth");
   url.searchParams.set("client_id", env.GOOGLE_CLIENT_ID);
-  url.searchParams.set("redirect_uri", googleRedirectUri());
+  url.searchParams.set("redirect_uri", redirectUri);
   url.searchParams.set("response_type", "code");
   url.searchParams.set("scope", GOOGLE_SCOPE);
   url.searchParams.set("access_type", "offline");
