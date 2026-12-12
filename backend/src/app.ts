@@ -76,6 +76,7 @@ export function createApp(options: AppOptions = {}) {
     }
   });
 
+  app.use("/", googleCalendarRouter);
   app.use("/auth", authRouter);
   app.use("/admin", adminRouter);
   app.use("/profiles", profilesRouter);
