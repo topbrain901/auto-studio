@@ -111,26 +111,40 @@ export function ApplicationCalendar({
     void load();
   }, [load, refreshToken]);
 
+  const selectedCalendarKey = (status?.calendars || [])
+    .filter((calendar) => calendar.selected)
+    .map((calendar) => calendar.id)
+    .join(",");
+
   useEffect(() => {
     if (!range || !status?.connected) return;
+    const ids = selectedCalendarKey ? selectedCalendarKey.split(",") : [];
     let active = true;
     setSyncing(true);
-    api.syncGoogleCalendar(range.start, range.end)
-      .then((next) => {
+    void (async () => {
+      for (const id of ids) {
         if (!active) return;
-        setStatus(next);
-        setRefreshToken((current) => current + 1);
-      })
-      .catch((caught) => {
-        if (active) setError(caught instanceof Error ? caught.message : "Google Calendar sync failed.");
-      })
-      .finally(() => {
-        if (active) setSyncing(false);
-      });
+        try {
+          await api.syncGoogleCalendar(range.start, range.end, id);
+        } catch (caught) {
+          if (active) setError(caught instanceof Error ? caught.message : "Google Calendar sync failed.");
+          continue;
+        }
+        if (!active) return;
+        try {
+          const result = await api.calendarEvents(range.start, range.end, profileIds);
+          if (active) setEvents(result.events);
+        } catch {
+          // The grid keeps the events already loaded.
+        }
+      }
+    })().finally(() => {
+      if (active) setSyncing(false);
+    });
     return () => {
       active = false;
     };
-  }, [range, status?.connected, syncGeneration]);
+  }, [profileIds, range, selectedCalendarKey, status?.connected, syncGeneration]);
 
   function datesSet(info: DatesSetArg) {
     const next = { start: info.start.toISOString(), end: info.end.toISOString() };
@@ -325,7 +339,7 @@ export function ApplicationCalendar({
             eventClick={openEvent}
             eventTimeFormat={{ hour: "numeric", minute: "2-digit", meridiem: "short" }}
           />
-          {loading || syncing ? <div className="calendar-loading">{syncing ? "Syncing Google Calendar…" : "Refreshing calendar…"}</div> : null}
+          {loading && !syncing ? <div className="calendar-loading">Refreshing calendar…</div> : null}
         </section>
       </div>
 

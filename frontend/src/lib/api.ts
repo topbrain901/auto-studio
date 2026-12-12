@@ -383,10 +383,10 @@ export const api = {
       method: "PATCH",
       body: JSON.stringify({ selected }),
     }),
-  syncGoogleCalendar: (start: string, end: string) =>
+  syncGoogleCalendar: (start: string, end: string, calendarId?: string) =>
     apiFetch<GoogleCalendarStatus>("/calendar/google/sync", {
       method: "POST",
-      body: JSON.stringify({ start, end }),
+      body: JSON.stringify({ start, end, ...(calendarId ? { calendarId } : {}) }),
     }),
   createGoogleEvent: (body: GoogleCalendarEventInput) =>
     apiFetch<{ id: string }>("/calendar/google/events", {

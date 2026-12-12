@@ -30,6 +30,7 @@ const eventInputSchema = z.object({
 const rangeSchema = z.object({
   start: z.string().datetime(),
   end: z.string().datetime(),
+  calendarId: z.string().trim().min(1).optional(),
 });
 
 export const googleCalendarRouter = Router();
@@ -103,7 +104,7 @@ googleCalendarRouter.patch("/calendar/google/calendars/:id", requireAuth, async 
 googleCalendarRouter.post("/calendar/google/sync", requireAuth, async (req, res, next) => {
   try {
     const range = rangeSchema.parse(req.body);
-    await syncGoogleRange(req.user!.id, new Date(range.start), new Date(range.end));
+    await syncGoogleRange(req.user!.id, new Date(range.start), new Date(range.end), range.calendarId);
     res.json(await googleCalendarStatus(req.user!.id));
   } catch (error) {
     next(error);

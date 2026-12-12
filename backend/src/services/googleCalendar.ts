@@ -128,7 +128,7 @@ async function googleTokenRequest(body: URLSearchParams) {
 async function googleFetch<T>(accessToken: string, path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`https://www.googleapis.com${path}`, {
     ...init,
-    signal: init?.signal ?? AbortSignal.timeout(20_000),
+    signal: init?.signal ?? AbortSignal.timeout(12_000),
     headers: {
       Authorization: `Bearer ${accessToken}`,
       "Content-Type": "application/json",
@@ -524,26 +524,39 @@ function chunk<T>(items: T[], size: number) {
   return groups;
 }
 
-export async function syncGoogleRange(userId: string, start: Date, end: Date) {
+export async function syncGoogleRange(userId: string, start: Date, end: Date, sourceId?: string) {
   const auth = await requireAccess(userId);
-  await refreshCalendarList(auth.connection.id, auth.accessToken);
+  if (!sourceId) await refreshCalendarList(auth.connection.id, auth.accessToken);
   const calendars = await prisma.googleCalendarSource.findMany({
-    where: { connectionId: auth.connection.id, selected: true },
+    where: {
+      connectionId: auth.connection.id,
+      selected: true,
+      ...(sourceId ? { id: sourceId } : {}),
+    },
+    orderBy: [{ primaryCalendar: "desc" }, { summary: "asc" }],
   });
   const linkedRows = await prisma.applicationEvent.findMany({
     where: { userId, googleEventId: { not: null } },
     select: { id: true, googleEventId: true },
   });
   const linkedByGoogleId = new Map(linkedRows.flatMap((row) => row.googleEventId ? [[row.googleEventId, row.id] as const] : []));
+  const queue = sourceId ? calendars : calendars.slice(0, 1);
 
-  for (const calendar of calendars) {
+  for (const calendar of queue) {
     let items: GoogleApiEvent[] = [];
     try {
-      items = await listPages<GoogleApiEvent>(
-        auth.accessToken,
-        `/calendar/v3/calendars/${encodeURIComponent(calendar.googleCalendarId)}/events?singleEvents=true&showDeleted=true&orderBy=startTime&maxResults=2500&timeMin=${encodeURIComponent(start.toISOString())}&timeMax=${encodeURIComponent(end.toISOString())}`,
-        "items",
-      );
+      const collected: GoogleApiEvent[] = [];
+      let pageToken = "";
+      for (let page = 0; page < 3; page += 1) {
+        const payload = await googleFetch<{ items?: GoogleApiEvent[]; nextPageToken?: string }>(
+          auth.accessToken,
+          `/calendar/v3/calendars/${encodeURIComponent(calendar.googleCalendarId)}/events?singleEvents=true&maxResults=250&timeMin=${encodeURIComponent(start.toISOString())}&timeMax=${encodeURIComponent(end.toISOString())}${pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : ""}`,
+        );
+        collected.push(...(payload.items || []));
+        if (!payload.nextPageToken) break;
+        pageToken = payload.nextPageToken;
+      }
+      items = collected;
     } catch (error) {
       console.error(`Skipping Google calendar ${calendar.summary}:`, error);
       continue;
@@ -675,6 +688,7 @@ async function pushMissingApplicationEvents(userId: string, connectionId: string
       ],
     },
     select: { id: true },
+    take: 3,
   });
   for (const event of events) {
     await pushApplicationEventToGoogle(event.id).catch(() => undefined);
