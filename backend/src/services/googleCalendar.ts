@@ -128,6 +128,7 @@ async function googleTokenRequest(body: URLSearchParams) {
 async function googleFetch<T>(accessToken: string, path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`https://www.googleapis.com${path}`, {
     ...init,
+    signal: init?.signal ?? AbortSignal.timeout(20_000),
     headers: {
       Authorization: `Bearer ${accessToken}`,
       "Content-Type": "application/json",
@@ -517,40 +518,85 @@ export async function removeApplicationEventFromGoogle(viewer: ProfileViewer, ap
   ).catch(() => undefined);
 }
 
+function chunk<T>(items: T[], size: number) {
+  const groups: T[][] = [];
+  for (let index = 0; index < items.length; index += size) groups.push(items.slice(index, index + size));
+  return groups;
+}
+
 export async function syncGoogleRange(userId: string, start: Date, end: Date) {
   const auth = await requireAccess(userId);
   await refreshCalendarList(auth.connection.id, auth.accessToken);
-  const calendars = await prisma.googleCalendarSource.findMany({ where: { connectionId: auth.connection.id } });
+  const calendars = await prisma.googleCalendarSource.findMany({
+    where: { connectionId: auth.connection.id, selected: true },
+  });
+  const linkedRows = await prisma.applicationEvent.findMany({
+    where: { userId, googleEventId: { not: null } },
+    select: { id: true, googleEventId: true },
+  });
+  const linkedByGoogleId = new Map(linkedRows.flatMap((row) => row.googleEventId ? [[row.googleEventId, row.id] as const] : []));
+
   for (const calendar of calendars) {
-    const items = await listPages<GoogleApiEvent>(
-      auth.accessToken,
-      `/calendar/v3/calendars/${encodeURIComponent(calendar.googleCalendarId)}/events?singleEvents=true&showDeleted=true&orderBy=startTime&maxResults=2500&timeMin=${encodeURIComponent(start.toISOString())}&timeMax=${encodeURIComponent(end.toISOString())}`,
-      "items",
-    );
+    let items: GoogleApiEvent[] = [];
+    try {
+      items = await listPages<GoogleApiEvent>(
+        auth.accessToken,
+        `/calendar/v3/calendars/${encodeURIComponent(calendar.googleCalendarId)}/events?singleEvents=true&showDeleted=true&orderBy=startTime&maxResults=2500&timeMin=${encodeURIComponent(start.toISOString())}&timeMax=${encodeURIComponent(end.toISOString())}`,
+        "items",
+      );
+    } catch (error) {
+      console.error(`Skipping Google calendar ${calendar.summary}:`, error);
+      continue;
+    }
+    const privateIds = [...new Set(items.flatMap((item) => {
+      const id = item.extendedProperties?.private?.rorexApplicationEventId;
+      return id && item.id && !linkedByGoogleId.has(item.id) ? [id] : [];
+    }))];
+    const privateOwned = privateIds.length
+      ? new Set((await prisma.applicationEvent.findMany({
+        where: { userId, id: { in: privateIds } },
+        select: { id: true },
+      })).map((row) => row.id))
+      : new Set<string>();
     const seen = new Set<string>();
+    const cancelledIds: string[] = [];
+    const linkedUpdates: Array<{ id: string; googleEventId: string; data: {
+      title: string;
+      location: string | null;
+      startAt: Date;
+      endAt: Date | null;
+      isAllDay: boolean;
+      timeZone: string;
+      googleCalendarId: string;
+      googleEventId: string;
+      googleHtmlLink: string | null;
+    } }> = [];
+    const rows: Array<{
+      googleEventId: string;
+      title: string;
+      description: string;
+      location: string | null;
+      htmlLink: string | null;
+      isAllDay: boolean;
+      startAt: Date;
+      endAt: Date | null;
+      timeZone: string;
+    }> = [];
     for (const item of items) {
       if (!item.id) continue;
       seen.add(item.id);
       if (item.status === "cancelled") {
-        await prisma.googleCalendarEvent.deleteMany({ where: { sourceId: calendar.id, googleEventId: item.id } });
+        cancelledIds.push(item.id);
         continue;
       }
       const interval = googleEventInterval(item.start, item.end);
       if (!interval) continue;
-      const linkedApplicationEventId = item.extendedProperties?.private?.rorexApplicationEventId;
-      const linked = await prisma.applicationEvent.findFirst({
-        where: {
-          userId,
-          OR: [
-            { googleEventId: item.id },
-            ...(linkedApplicationEventId ? [{ id: linkedApplicationEventId }] : []),
-          ],
-        },
-        select: { id: true },
-      });
-      if (linked) {
-        await prisma.applicationEvent.update({
-          where: { id: linked.id },
+      const privateId = item.extendedProperties?.private?.rorexApplicationEventId;
+      const linkedId = linkedByGoogleId.get(item.id) || (privateId && privateOwned.has(privateId) ? privateId : undefined);
+      if (linkedId) {
+        linkedUpdates.push({
+          id: linkedId,
+          googleEventId: item.id,
           data: {
             title: item.summary || "Untitled",
             location: item.location || null,
@@ -563,29 +609,46 @@ export async function syncGoogleRange(userId: string, start: Date, end: Date) {
             googleHtmlLink: item.htmlLink || null,
           },
         });
-        await prisma.googleCalendarEvent.deleteMany({ where: { sourceId: calendar.id, googleEventId: item.id } });
         continue;
       }
-      await prisma.googleCalendarEvent.upsert({
-        where: { sourceId_googleEventId: { sourceId: calendar.id, googleEventId: item.id } },
-        create: {
-          userId,
-          sourceId: calendar.id,
-          googleEventId: item.id,
-          title: item.summary || "(No title)",
-          description: item.description || "",
-          location: item.location || null,
-          htmlLink: item.htmlLink || null,
-          ...interval,
-        },
-        update: {
-          title: item.summary || "(No title)",
-          description: item.description || "",
-          location: item.location || null,
-          htmlLink: item.htmlLink || null,
-          ...interval,
-        },
+      rows.push({
+        googleEventId: item.id,
+        title: item.summary || "(No title)",
+        description: item.description || "",
+        location: item.location || null,
+        htmlLink: item.htmlLink || null,
+        ...interval,
       });
+    }
+    if (cancelledIds.length) {
+      await prisma.googleCalendarEvent.deleteMany({
+        where: { sourceId: calendar.id, googleEventId: { in: cancelledIds } },
+      });
+    }
+    for (const group of chunk(linkedUpdates, 40)) {
+      await prisma.$transaction(group.map((row) => prisma.applicationEvent.update({
+        where: { id: row.id },
+        data: row.data,
+      })));
+      await prisma.googleCalendarEvent.deleteMany({
+        where: { sourceId: calendar.id, googleEventId: { in: group.map((row) => row.googleEventId) } },
+      });
+    }
+    for (const group of chunk(rows, 40)) {
+      await prisma.$transaction(group.map((row) => prisma.googleCalendarEvent.upsert({
+        where: { sourceId_googleEventId: { sourceId: calendar.id, googleEventId: row.googleEventId } },
+        create: { userId, sourceId: calendar.id, ...row },
+        update: {
+          title: row.title,
+          description: row.description,
+          location: row.location,
+          htmlLink: row.htmlLink,
+          isAllDay: row.isAllDay,
+          startAt: row.startAt,
+          endAt: row.endAt,
+          timeZone: row.timeZone,
+        },
+      })));
     }
     await prisma.googleCalendarEvent.deleteMany({
       where: {
