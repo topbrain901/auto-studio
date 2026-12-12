@@ -1,6 +1,8 @@
+import { randomUUID } from "node:crypto";
+import { Prisma } from "@prisma/client";
 import jwt from "jsonwebtoken";
 import { env } from "../config.js";
-import { prisma } from "../db.js";
+import { databaseSchema, prisma } from "../db.js";
 import { getJwtAccessSecret } from "../auth/secrets.js";
 import { decryptSecret, encryptSecret } from "../utils/secretBox.js";
 import { visibleOwnerWhere, type ProfileViewer } from "../utils/profileScope.js";
@@ -117,6 +119,7 @@ async function googleTokenRequest(body: URLSearchParams) {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body,
+    signal: AbortSignal.timeout(8_000),
   });
   const payload = await response.json() as TokenResponse;
   if (!response.ok || !payload.access_token) {
@@ -128,7 +131,7 @@ async function googleTokenRequest(body: URLSearchParams) {
 async function googleFetch<T>(accessToken: string, path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`https://www.googleapis.com${path}`, {
     ...init,
-    signal: init?.signal ?? AbortSignal.timeout(12_000),
+    signal: init?.signal ?? AbortSignal.timeout(8_000),
     headers: {
       Authorization: `Bearer ${accessToken}`,
       "Content-Type": "application/json",
@@ -518,16 +521,135 @@ export async function removeApplicationEventFromGoogle(viewer: ProfileViewer, ap
   ).catch(() => undefined);
 }
 
-function chunk<T>(items: T[], size: number) {
-  const groups: T[][] = [];
-  for (let index = 0; index < items.length; index += size) groups.push(items.slice(index, index + size));
-  return groups;
+type SyncedCalendarEvent = {
+  id: string;
+  source: "google";
+  title: string;
+  roundType: "OTHER";
+  outcome: "PENDING";
+  startAt: string;
+  endAt: string | null;
+  isAllDay: boolean;
+  timeZone: string;
+  location: string | null;
+  notes: string | null;
+  applicationId: string | null;
+  applicationLabel: string;
+  companyName: string;
+  jobTitle: string;
+  jobDescription: string;
+  jobUrl: string;
+  color: string;
+  textColor: string;
+  calendarId: string;
+  calendarName: string;
+  htmlLink: string | null;
+  writable: boolean;
+  owner: {
+    id: string;
+    email: string;
+    displayName: string | null;
+    interviewPrompt: string;
+    role: "user" | "admin";
+  };
+};
+
+type StoredGoogleEvent = {
+  id: string;
+  googleEventId: string;
+  title: string;
+  description: string;
+  location: string | null;
+  htmlLink: string | null;
+  isAllDay: boolean;
+  startAt: Date;
+  endAt: Date | null;
+  timeZone: string;
+  applicationId: string | null;
+  application: {
+    id: string;
+    companyName: string;
+    extractedCompanyName: string;
+    jobTitle: string;
+    extractedJobTitle: string;
+    jobDescription: string;
+    jobUrl: string;
+  } | null;
+};
+
+const syncFlights = new Map<string, Promise<SyncedCalendarEvent[]>>();
+
+function googleEventTable() {
+  const schema = databaseSchema();
+  if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(schema)) throw new Error("Invalid database schema.");
+  return Prisma.raw(`"${schema}"."GoogleCalendarEvent"`);
 }
 
-export async function syncGoogleRange(userId: string, start: Date, end: Date, sourceId?: string) {
+async function upsertGoogleEventRows(userId: string, sourceId: string, rows: StoredGoogleEvent[]) {
+  if (!rows.length) return;
+  const values = rows.map((row) => Prisma.sql`(
+    ${row.id}, ${userId}, ${sourceId}, ${row.googleEventId}, ${row.title}, ${row.description},
+    ${row.location}, ${row.startAt}, ${row.endAt}, ${row.isAllDay}, ${row.timeZone},
+    ${row.htmlLink}, ${row.applicationId}, NOW(), NOW()
+  )`);
+  await prisma.$executeRaw`
+    INSERT INTO ${googleEventTable()} (
+      "id", "userId", "sourceId", "googleEventId", "title", "description", "location",
+      "startAt", "endAt", "isAllDay", "timeZone", "htmlLink", "applicationId", "createdAt", "updatedAt"
+    )
+    VALUES ${Prisma.join(values)}
+    ON CONFLICT ("sourceId", "googleEventId") DO UPDATE SET
+      "title" = EXCLUDED."title",
+      "description" = EXCLUDED."description",
+      "location" = EXCLUDED."location",
+      "startAt" = EXCLUDED."startAt",
+      "endAt" = EXCLUDED."endAt",
+      "isAllDay" = EXCLUDED."isAllDay",
+      "timeZone" = EXCLUDED."timeZone",
+      "htmlLink" = EXCLUDED."htmlLink",
+      "applicationId" = COALESCE(EXCLUDED."applicationId", "GoogleCalendarEvent"."applicationId"),
+      "updatedAt" = NOW()
+  `;
+}
+
+function syncedEvent(
+  row: StoredGoogleEvent,
+  calendar: { id: string; summary: string; backgroundColor: string; foregroundColor: string; accessRole: string },
+  owner: SyncedCalendarEvent["owner"],
+): SyncedCalendarEvent {
+  const companyName = row.application?.companyName || row.application?.extractedCompanyName || "";
+  const jobTitle = row.application?.jobTitle || row.application?.extractedJobTitle || "";
+  return {
+    id: row.id,
+    source: "google",
+    title: row.title,
+    roundType: "OTHER",
+    outcome: "PENDING",
+    startAt: row.startAt.toISOString(),
+    endAt: row.endAt?.toISOString() ?? null,
+    isAllDay: row.isAllDay,
+    timeZone: row.timeZone,
+    location: row.location,
+    notes: row.description || null,
+    applicationId: row.application?.id ?? row.applicationId,
+    applicationLabel: [companyName, jobTitle].filter(Boolean).join(" — "),
+    companyName,
+    jobTitle,
+    jobDescription: (row.application?.jobDescription || "").slice(0, 8000),
+    jobUrl: row.application?.jobUrl || "",
+    color: calendar.backgroundColor,
+    textColor: calendar.foregroundColor,
+    calendarId: calendar.id,
+    calendarName: calendar.summary,
+    htmlLink: row.htmlLink,
+    writable: canWrite(calendar.accessRole),
+    owner,
+  };
+}
+
+async function syncOneCalendar(userId: string, start: Date, end: Date, sourceId?: string) {
   const auth = await requireAccess(userId);
-  if (!sourceId) await refreshCalendarList(auth.connection.id, auth.accessToken);
-  const calendars = await prisma.googleCalendarSource.findMany({
+  const calendar = await prisma.googleCalendarSource.findFirst({
     where: {
       connectionId: auth.connection.id,
       selected: true,
@@ -535,165 +657,98 @@ export async function syncGoogleRange(userId: string, start: Date, end: Date, so
     },
     orderBy: [{ primaryCalendar: "desc" }, { summary: "asc" }],
   });
+  if (!calendar) return [];
+  const owner = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { id: true, email: true, displayName: true, interviewPrompt: true, role: true },
+  });
+  if (!owner) return [];
+  const eventQuery = `singleEvents=true&maxResults=250&timeMin=${encodeURIComponent(start.toISOString())}&timeMax=${encodeURIComponent(end.toISOString())}`;
+  const eventPath = `/calendar/v3/calendars/${encodeURIComponent(calendar.googleCalendarId)}/events?${eventQuery}`;
+  let payload: { items?: GoogleApiEvent[] };
+  try {
+    payload = await googleFetch<{ items?: GoogleApiEvent[] }>(auth.accessToken, `${eventPath}&orderBy=startTime`);
+  } catch (orderedError) {
+    try {
+      payload = await googleFetch<{ items?: GoogleApiEvent[] }>(auth.accessToken, eventPath);
+    } catch {
+      throw orderedError;
+    }
+  }
   const linkedRows = await prisma.applicationEvent.findMany({
     where: { userId, googleEventId: { not: null } },
-    select: { id: true, googleEventId: true },
+    select: { googleEventId: true },
   });
-  const linkedByGoogleId = new Map(linkedRows.flatMap((row) => row.googleEventId ? [[row.googleEventId, row.id] as const] : []));
-  const queue = sourceId ? calendars : calendars.slice(0, 1);
-
-  for (const calendar of queue) {
-    let items: GoogleApiEvent[] = [];
-    try {
-      const collected: GoogleApiEvent[] = [];
-      let pageToken = "";
-      for (let page = 0; page < 3; page += 1) {
-        const payload = await googleFetch<{ items?: GoogleApiEvent[]; nextPageToken?: string }>(
-          auth.accessToken,
-          `/calendar/v3/calendars/${encodeURIComponent(calendar.googleCalendarId)}/events?singleEvents=true&maxResults=250&timeMin=${encodeURIComponent(start.toISOString())}&timeMax=${encodeURIComponent(end.toISOString())}${pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : ""}`,
-        );
-        collected.push(...(payload.items || []));
-        if (!payload.nextPageToken) break;
-        pageToken = payload.nextPageToken;
-      }
-      items = collected;
-    } catch (error) {
-      console.error(`Skipping Google calendar ${calendar.summary}:`, error);
+  const linkedIds = new Set(linkedRows.flatMap((row) => row.googleEventId ? [row.googleEventId] : []));
+  const cancelledIds: string[] = [];
+  const rows: StoredGoogleEvent[] = [];
+  for (const item of payload.items || []) {
+    if (!item.id) continue;
+    if (item.status === "cancelled") {
+      cancelledIds.push(item.id);
       continue;
     }
-    const privateIds = [...new Set(items.flatMap((item) => {
-      const id = item.extendedProperties?.private?.rorexApplicationEventId;
-      return id && item.id && !linkedByGoogleId.has(item.id) ? [id] : [];
-    }))];
-    const privateOwned = privateIds.length
-      ? new Set((await prisma.applicationEvent.findMany({
-        where: { userId, id: { in: privateIds } },
-        select: { id: true },
-      })).map((row) => row.id))
-      : new Set<string>();
-    const seen = new Set<string>();
-    const cancelledIds: string[] = [];
-    const linkedUpdates: Array<{ id: string; googleEventId: string; data: {
-      title: string;
-      location: string | null;
-      startAt: Date;
-      endAt: Date | null;
-      isAllDay: boolean;
-      timeZone: string;
-      googleCalendarId: string;
-      googleEventId: string;
-      googleHtmlLink: string | null;
-    } }> = [];
-    const rows: Array<{
-      googleEventId: string;
-      title: string;
-      description: string;
-      location: string | null;
-      htmlLink: string | null;
-      isAllDay: boolean;
-      startAt: Date;
-      endAt: Date | null;
-      timeZone: string;
-    }> = [];
-    for (const item of items) {
-      if (!item.id) continue;
-      seen.add(item.id);
-      if (item.status === "cancelled") {
-        cancelledIds.push(item.id);
-        continue;
-      }
-      const interval = googleEventInterval(item.start, item.end);
-      if (!interval) continue;
-      const privateId = item.extendedProperties?.private?.rorexApplicationEventId;
-      const linkedId = linkedByGoogleId.get(item.id) || (privateId && privateOwned.has(privateId) ? privateId : undefined);
-      if (linkedId) {
-        linkedUpdates.push({
-          id: linkedId,
-          googleEventId: item.id,
-          data: {
-            title: item.summary || "Untitled",
-            location: item.location || null,
-            startAt: interval.startAt,
-            endAt: interval.endAt,
-            isAllDay: interval.isAllDay,
-            timeZone: interval.timeZone,
-            googleCalendarId: calendar.googleCalendarId,
-            googleEventId: item.id,
-            googleHtmlLink: item.htmlLink || null,
-          },
-        });
-        continue;
-      }
-      rows.push({
-        googleEventId: item.id,
-        title: item.summary || "(No title)",
-        description: item.description || "",
-        location: item.location || null,
-        htmlLink: item.htmlLink || null,
-        ...interval,
-      });
-    }
-    if (cancelledIds.length) {
-      await prisma.googleCalendarEvent.deleteMany({
-        where: { sourceId: calendar.id, googleEventId: { in: cancelledIds } },
-      });
-    }
-    for (const group of chunk(linkedUpdates, 40)) {
-      await prisma.$transaction(group.map((row) => prisma.applicationEvent.update({
-        where: { id: row.id },
-        data: row.data,
-      })));
-      await prisma.googleCalendarEvent.deleteMany({
-        where: { sourceId: calendar.id, googleEventId: { in: group.map((row) => row.googleEventId) } },
-      });
-    }
-    for (const group of chunk(rows, 40)) {
-      await prisma.$transaction(group.map((row) => prisma.googleCalendarEvent.upsert({
-        where: { sourceId_googleEventId: { sourceId: calendar.id, googleEventId: row.googleEventId } },
-        create: { userId, sourceId: calendar.id, ...row },
-        update: {
-          title: row.title,
-          description: row.description,
-          location: row.location,
-          htmlLink: row.htmlLink,
-          isAllDay: row.isAllDay,
-          startAt: row.startAt,
-          endAt: row.endAt,
-          timeZone: row.timeZone,
-        },
-      })));
-    }
-    await prisma.googleCalendarEvent.deleteMany({
-      where: {
-        sourceId: calendar.id,
-        startAt: { gte: start, lt: end },
-        ...(seen.size ? { googleEventId: { notIn: [...seen] } } : {}),
-      },
+    if (linkedIds.has(item.id)) continue;
+    const interval = googleEventInterval(item.start, item.end);
+    if (!interval) continue;
+    rows.push({
+      id: randomUUID(),
+      googleEventId: item.id,
+      title: item.summary || "(No title)",
+      description: (item.description || "").slice(0, 8000),
+      location: item.location || null,
+      htmlLink: item.htmlLink || null,
+      applicationId: null,
+      application: null,
+      ...interval,
     });
   }
-  await pushMissingApplicationEvents(userId, auth.connection.id, auth.accessToken, start, end);
+  const visible = rows.map((row) => syncedEvent(row, calendar, owner));
+  void persistGoogleEvents(userId, calendar.id, rows, cancelledIds);
+  return visible;
 }
 
-async function pushMissingApplicationEvents(userId: string, connectionId: string, accessToken: string, start: Date, end: Date) {
-  const calendar = await writableCalendar(connectionId);
-  if (!calendar) return;
-  const events = await prisma.applicationEvent.findMany({
-    where: {
-      userId,
-      googleEventId: null,
-      startAt: { lt: end },
-      OR: [
-        { endAt: { gt: start } },
-        { endAt: null, startAt: { gte: start } },
-      ],
-    },
-    select: { id: true },
-    take: 3,
+function persistGoogleEvents(userId: string, sourceId: string, rows: StoredGoogleEvent[], cancelledIds: string[]) {
+  return (async () => {
+    if (cancelledIds.length) {
+      await prisma.googleCalendarEvent.deleteMany({
+        where: { sourceId, googleEventId: { in: cancelledIds } },
+      });
+    }
+    if (!rows.length) return;
+    await prisma.googleCalendarEvent.createMany({
+      data: rows.map((row) => ({
+        id: row.id,
+        userId,
+        sourceId,
+        googleEventId: row.googleEventId,
+        title: row.title,
+        description: row.description,
+        location: row.location,
+        htmlLink: row.htmlLink,
+        isAllDay: row.isAllDay,
+        startAt: row.startAt,
+        endAt: row.endAt,
+        timeZone: row.timeZone,
+        applicationId: row.applicationId,
+      })),
+      skipDuplicates: true,
+    });
+    await upsertGoogleEventRows(userId, sourceId, rows);
+  })().catch((error) => {
+    console.error("Saving Google Calendar events failed:", error);
   });
-  for (const event of events) {
-    await pushApplicationEventToGoogle(event.id).catch(() => undefined);
-    void accessToken;
-  }
+}
+
+export async function syncGoogleRange(userId: string, start: Date, end: Date, sourceId?: string) {
+  const key = `${userId}:${sourceId || ""}:${start.toISOString()}:${end.toISOString()}`;
+  const current = syncFlights.get(key);
+  if (current) return current;
+  const flight = syncOneCalendar(userId, start, end, sourceId).finally(() => {
+    if (syncFlights.get(key) === flight) syncFlights.delete(key);
+  });
+  syncFlights.set(key, flight);
+  return flight;
 }
 
 async function ownedApplicationId(viewer: ProfileViewer, applicationId?: string | null) {

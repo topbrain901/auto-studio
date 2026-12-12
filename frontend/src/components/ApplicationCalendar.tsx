@@ -74,7 +74,12 @@ export function ApplicationCalendar({
     setError("");
     try {
       const result = await api.calendarEvents(range.start, range.end, profileIds);
-      setEvents(result.events);
+      const serverGoogle = result.events.filter((event) => event.source === "google");
+      const rorexEvents = result.events.filter((event) => event.source !== "google");
+      setEvents((current) => [
+        ...rorexEvents,
+        ...(serverGoogle.length ? serverGoogle : current.filter((event) => event.source === "google")),
+      ]);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Could not load the calendar.");
     } finally {
@@ -119,23 +124,24 @@ export function ApplicationCalendar({
   useEffect(() => {
     if (!range || !status?.connected) return;
     const ids = selectedCalendarKey ? selectedCalendarKey.split(",") : [];
+    const controller = new AbortController();
     let active = true;
     setSyncing(true);
+    setError("");
     void (async () => {
       for (const id of ids) {
         if (!active) return;
         try {
-          await api.syncGoogleCalendar(range.start, range.end, id);
+          const result = await api.syncGoogleCalendar(range.start, range.end, id, controller.signal);
+          if (!active) return;
+          const incoming = Array.isArray(result.events) ? result.events : [];
+          setEvents((current) => [
+            ...current.filter((event) => event.calendarId !== id),
+            ...incoming,
+          ]);
         } catch (caught) {
-          if (active) setError(caught instanceof Error ? caught.message : "Google Calendar sync failed.");
-          continue;
-        }
-        if (!active) return;
-        try {
-          const result = await api.calendarEvents(range.start, range.end, profileIds);
-          if (active) setEvents(result.events);
-        } catch {
-          // The grid keeps the events already loaded.
+          if (!active || (caught instanceof Error && caught.name === "AbortError")) return;
+          setError(caught instanceof Error ? caught.message : "Google Calendar sync failed.");
         }
       }
     })().finally(() => {
@@ -143,8 +149,9 @@ export function ApplicationCalendar({
     });
     return () => {
       active = false;
+      controller.abort();
     };
-  }, [profileIds, range, selectedCalendarKey, status?.connected, syncGeneration]);
+  }, [range, selectedCalendarKey, status?.connected, syncGeneration]);
 
   function datesSet(info: DatesSetArg) {
     const next = { start: info.start.toISOString(), end: info.end.toISOString() };
@@ -309,7 +316,7 @@ export function ApplicationCalendar({
           ) : null}
         </aside>
 
-        <section className={`panel calendar-shell${loading || syncing ? " loading" : ""}`}>
+        <section className={`panel calendar-shell${loading && !syncing ? " loading" : ""}`}>
           <FullCalendar
             plugins={[dayGridPlugin, timeGridPlugin, interactionPlugin]}
             initialView="timeGridWeek"

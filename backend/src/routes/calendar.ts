@@ -60,9 +60,10 @@ calendarRouter.get("/calendar/events", requireAuth, async (req, res, next) => {
       orderBy: { startAt: "asc" },
     });
     const linkedGoogleIds = events.flatMap((event) => event.googleEventId ? [event.googleEventId] : []);
+    const googleUserIds = [...new Set([...userIds, req.user!.id])];
     const googleEvents = await prisma.googleCalendarEvent.findMany({
       where: {
-        userId: { in: userIds },
+        userId: { in: googleUserIds },
         source: { selected: true },
         ...(linkedGoogleIds.length ? { googleEventId: { notIn: linkedGoogleIds } } : {}),
         startAt: { lt: new Date(range.end) },

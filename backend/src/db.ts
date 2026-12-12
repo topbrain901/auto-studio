@@ -6,9 +6,13 @@ const globalForPrisma = globalThis as unknown as { prisma?: PrismaClient };
 
 const databaseUrl = new URL(env.DATABASE_URL);
 const schema = databaseUrl.searchParams.get("schema") ?? "public";
+
+export function databaseSchema() {
+  return schema;
+}
 databaseUrl.searchParams.delete("schema");
 const adapter = new PrismaPg(
-  { connectionString: databaseUrl.toString() },
+  { connectionString: databaseUrl.toString(), connectionTimeoutMillis: 8_000 },
   { schema },
 );
 
