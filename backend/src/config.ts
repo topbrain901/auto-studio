@@ -55,7 +55,7 @@ export function parseEnv(source: NodeJS.ProcessEnv) {
     : {
         API_HOST: "0.0.0.0",
         API_PORT: "4001",
-        CORS_ORIGINS: "http://localhost:5173,http://127.0.0.1:5173",
+        CORS_ORIGINS: "http://localhost:3000,http://127.0.0.1:3000",
         DATABASE_URL: "postgresql://rorex:rorex@localhost:5432/rorex?schema=public",
         DIRECT_URL: "postgresql://rorex:rorex@localhost:5432/rorex?schema=public",
         JWT_ACCESS_SECRET: "local-development-access-secret-change-before-production",

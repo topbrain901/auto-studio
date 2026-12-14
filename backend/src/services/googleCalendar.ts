@@ -69,7 +69,7 @@ export function googleRedirectUri(host?: string, protocol?: string) {
 export function webAppUrl() {
   if (env.WEB_APP_URL) return env.WEB_APP_URL.replace(/\/+$/, "");
   const origin = env.CORS_ORIGINS.split(",").map((value) => value.trim()).find(Boolean);
-  return origin || "http://localhost:5173";
+  return origin || "http://localhost:3000";
 }
 
 export function googleEventInterval(start?: GoogleEventDate, end?: GoogleEventDate) {

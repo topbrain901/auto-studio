@@ -31,8 +31,8 @@ describe("Rorex API app", () => {
     const { createApp } = await import("./app.js");
     await request(createApp())
       .get("/health")
-      .set("Origin", "http://localhost:5173")
-      .expect("Access-Control-Allow-Origin", "http://localhost:5173")
+      .set("Origin", "http://localhost:3000")
+      .expect("Access-Control-Allow-Origin", "http://localhost:3000")
       .expect(200);
     const rejected = await request(createApp())
       .get("/health")

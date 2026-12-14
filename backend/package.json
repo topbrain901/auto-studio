@@ -11,10 +11,10 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run --exclude dist/**",
     "db:generate": "prisma generate",
-    "db:migrate": "prisma migrate dev",
-    "db:migrate:dev": "prisma migrate dev",
-    "db:migrate:deploy": "prisma migrate deploy",
-    "db:migrate:status": "prisma migrate status",
+    "db:migrate": "dotenv -e ../.env --no-expand -- prisma migrate dev",
+    "db:migrate:dev": "dotenv -e ../.env --no-expand -- prisma migrate dev",
+    "db:migrate:deploy": "dotenv -e ../.env --no-expand -- prisma migrate deploy",
+    "db:migrate:status": "dotenv -e ../.env --no-expand -- prisma migrate status",
     "db:seed": "tsx prisma/seed.ts"
   },
   "dependencies": {
