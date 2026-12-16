@@ -13,6 +13,7 @@ import {
 } from "@rorex/shared";
 import { FormEvent, lazy, MouseEvent, Suspense, useEffect, useRef, useState } from "react";
 import { Navigate, NavLink, Route, Routes, useNavigate } from "react-router-dom";
+import { historyCsv } from "../lib/historyCsv";
 import {
   api,
   API_URL,
@@ -400,6 +401,7 @@ export function DashboardClient() {
   const [downloadError, setDownloadError] = useState("");
   const [downloadingEventId, setDownloadingEventId] = useState<string | null>(null);
   const [exportingUrls, setExportingUrls] = useState(false);
+  const [exportingCsv, setExportingCsv] = useState(false);
   const [exportingCompanies, setExportingCompanies] = useState(false);
   const [loading, setLoading] = useState(true);
   const [manualEditor, setManualEditor] = useState<ManualEditorState | null>(null);
@@ -773,6 +775,26 @@ export function DashboardClient() {
     }
   }
 
+  async function exportHistoryCsv() {
+    setError("");
+    setExportingCsv(true);
+    try {
+      const profileIds = profileQuery(selectedProfileIds, profiles);
+      const csv = await historyCsv(page => api.events({ ...filters, profileIds, page, pageSize: 100 }));
+      const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(blob);
+      link.download = `resume-history-${new Date().toISOString().slice(0, 10)}.csv`;
+      link.click();
+      URL.revokeObjectURL(link.href);
+    } catch (err) {
+      if (handleAuthError(err)) return;
+      setError(err instanceof Error ? err.message : "Failed to export resume history.");
+    } finally {
+      setExportingCsv(false);
+    }
+  }
+
   async function exportSearchedJobUrls() {
     setError("");
     setExportingUrls(true);
@@ -959,6 +981,8 @@ export function DashboardClient() {
                 loadingDetailId={loadingDetailId}
                 downloadResumeFile={downloadResumeFile}
                 downloadingEventId={downloadingEventId}
+                exportHistoryCsv={exportHistoryCsv}
+                exportingCsv={exportingCsv}
                 exportSearchedJobUrls={exportSearchedJobUrls}
                 exportingUrls={exportingUrls}
                 exportAppliedCompanies={exportAppliedCompanies}
@@ -1566,6 +1590,8 @@ function History({
   loadingDetailId,
   downloadResumeFile,
   downloadingEventId,
+  exportHistoryCsv,
+  exportingCsv,
   exportSearchedJobUrls,
   exportingUrls,
   exportAppliedCompanies,
@@ -1603,6 +1629,8 @@ function History({
   loadingDetailId: string | null;
   downloadResumeFile: (event: ResumeEventDto) => Promise<void>;
   downloadingEventId: string | null;
+  exportHistoryCsv: () => Promise<void>;
+  exportingCsv: boolean;
   exportSearchedJobUrls: () => Promise<void>;
   exportingUrls: boolean;
   exportAppliedCompanies: () => Promise<void>;
@@ -1745,6 +1773,9 @@ function History({
             </label>
             <button className="button" type="submit">
               Search
+            </button>
+            <button className="button secondary" type="button" disabled={exportingCsv} onClick={() => void exportHistoryCsv()}>
+              {exportingCsv ? "Exporting…" : "Export CSV"}
             </button>
             <button className="button secondary" type="button" disabled={exportingUrls} onClick={() => void exportSearchedJobUrls()}>
               {exportingUrls ? "Extracting…" : "Extract URLs"}
