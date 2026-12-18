@@ -30,8 +30,8 @@ export function LoginPage() {
         <form className="panel auth-card" onSubmit={onSubmit}>
           <div>
             <p className="pill">Welcome back</p>
-            <h1 style={{ marginTop: 10 }}>Sign in to Rorex</h1>
-            <p className="lead">Review tailored resume activity from your dashboard account.</p>
+            <h1 style={{ marginTop: 10 }}>Sign in to Paul</h1>
+            <p className="lead">Pick up where you left off.</p>
           </div>
           <label className="field">
             Email

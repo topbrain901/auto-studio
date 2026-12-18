@@ -2,7 +2,11 @@ import React, { lazy, Suspense } from "react";
 import ReactDOM from "react-dom/client";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { API_URL } from "@/lib/api";
+import "@fontsource/jersey-10/latin-400.css";
+import "@fontsource-variable/space-grotesk";
+import "@fontsource/ibm-plex-mono/latin-500.css";
 import "./styles.css";
+import "./moon.css";
 
 const DashboardClient = lazy(() =>
   import("@/components/DashboardClient").then(({ DashboardClient }) => ({ default: DashboardClient })),
@@ -39,7 +43,7 @@ if (import.meta.hot) {
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <BrowserRouter>
-      <Suspense fallback={<main className="main"><p className="muted">Loading Rorex…</p></main>}>
+      <Suspense fallback={<main className="main"><p className="muted">Loading Paul…</p></main>}>
         <Routes>
           <Route path="/" element={<HomePage />} />
           <Route path="/login" element={<LoginPage />} />

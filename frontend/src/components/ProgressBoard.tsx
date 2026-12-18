@@ -1,3 +1,4 @@
+import { PixelIcon } from "@/components/PixelIcon";
 import {
   DndContext,
   DragOverlay,
@@ -167,7 +168,7 @@ export function ProgressBoard({
     <div className="progress-page">
       <div className="page-head">
         <div>
-          <h1>Progress</h1>
+          <h1><PixelIcon name="flag" size={40} />Progress</h1>
           <p className="sub">
             {board.boardMode === "status"
               ? board.readOnly

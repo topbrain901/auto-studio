@@ -1,3 +1,4 @@
+import { PixelIcon } from "@/components/PixelIcon";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import type { AuthUser } from "@rorex/shared";
@@ -336,12 +337,12 @@ export function AdminPage() {
           <BrandLogo size="medium" />
           <div>
             <p className="pill">Administrator</p>
-            <h1 style={{ marginTop: 10 }}>Authorization</h1>
+            <h1 style={{ marginTop: 10 }}>Access control</h1>
             <p className="lead">Manage users, passwords, roles, and extension tokens.</p>
           </div>
           <label className="field">
             Email
-            <input className="input" name="email" type="email" required autoComplete="username" placeholder="admin@rorex.space" />
+            <input className="input" name="email" type="email" required autoComplete="username" placeholder="admin@example.com" />
           </label>
           <label className="field">
             Password
@@ -438,7 +439,7 @@ export function AdminPage() {
       <main className="main admin-main">
         <div className="page-head">
           <div>
-            <h1>Authorization</h1>
+            <h1><PixelIcon name="shield" size={40} />Access control</h1>
             <p className="sub">Pick an account, then open the action you need.</p>
           </div>
           <div className="admin-actions">
@@ -521,9 +522,9 @@ export function AdminPage() {
                       {user.isPlatformAdmin ? <span className="badge amber">platform</span> : null}
                       {user.role === "admin" ? <span className="badge green">admin</span> : <span className="badge gray">user</span>}
                     </td>
-                    <td>{user.activeTokenCount}</td>
-                    <td>{user.activeSessionCount}</td>
-                    <td>{formatWhen(user.lastTokenUsedAt)}</td>
+                    <td><span className="mobile-label">Tokens </span>{user.activeTokenCount}</td>
+                    <td><span className="mobile-label">Sessions </span>{user.activeSessionCount}</td>
+                    <td><span className="mobile-label">Last token use </span>{formatWhen(user.lastTokenUsedAt)}</td>
                     <td>
                       <div className="admin-actions">
                         <button className="button ghost compact" type="button" onClick={() => openDialog({ kind: "account", userId: user.id })}>Edit</button>

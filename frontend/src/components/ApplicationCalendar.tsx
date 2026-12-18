@@ -1,3 +1,4 @@
+import { PixelIcon } from "@/components/PixelIcon";
 import FullCalendar from "@fullcalendar/react";
 import dayGridPlugin from "@fullcalendar/daygrid";
 import timeGridPlugin from "@fullcalendar/timegrid";
@@ -64,7 +65,7 @@ export function ApplicationCalendar({
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [status, setStatus] = useState<GoogleCalendarStatus | null>(null);
-  const [showRorex, setShowRorex] = useState(true);
+  const [showPaul, setShowPaul] = useState(true);
   const [refreshToken, setRefreshToken] = useState(0);
   const [syncGeneration, setSyncGeneration] = useState(0);
 
@@ -75,9 +76,9 @@ export function ApplicationCalendar({
     try {
       const result = await api.calendarEvents(range.start, range.end, profileIds);
       const serverGoogle = result.events.filter((event) => event.source === "google");
-      const rorexEvents = result.events.filter((event) => event.source !== "google");
+      const paulEvents = result.events.filter((event) => event.source !== "google");
       setEvents((current) => [
-        ...rorexEvents,
+        ...paulEvents,
         ...(serverGoogle.length ? serverGoogle : current.filter((event) => event.source === "google")),
       ]);
     } catch (caught) {
@@ -196,7 +197,7 @@ export function ApplicationCalendar({
   }
 
   async function disconnectGoogle() {
-    if (!window.confirm("Disconnect Google Calendar? Events already saved in Rorex stay here.")) return;
+    if (!window.confirm("Disconnect Google Calendar? Events already saved in Paul stay here.")) return;
     setError("");
     try {
       await api.disconnectGoogleCalendar();
@@ -222,7 +223,7 @@ export function ApplicationCalendar({
     }
   }
 
-  const visibleEvents = events.filter((event) => event.source === "google" || showRorex);
+  const visibleEvents = events.filter((event) => event.source === "google" || showPaul);
   const calendarEvents: EventInput[] = visibleEvents.map((event) => ({
     id: `${event.source}:${event.id}`,
     title: eventTitle(event),
@@ -240,7 +241,7 @@ export function ApplicationCalendar({
     <div className="calendar-page">
       <div className="page-head calendar-head">
         <div>
-          <h1>Calendar</h1>
+          <h1><PixelIcon name="calendar" size={40} />Calendar</h1>
           <p className="sub">
             {readOnly
               ? "Viewing events for the selected profiles. Select one profile to make changes."
@@ -279,10 +280,10 @@ export function ApplicationCalendar({
           <ul className="calendar-source-list">
             <li>
               <label className="calendar-source">
-                <input type="checkbox" checked={showRorex} onChange={(event) => setShowRorex(event.target.checked)} />
+                <input type="checkbox" checked={showPaul} onChange={(event) => setShowPaul(event.target.checked)} />
                 <span className="calendar-swatch" style={{ background: "#1a73e8" }} />
                 <span className="calendar-source-copy">
-                  Rorex interviews
+                  Paul interviews
                   <small>Application events</small>
                 </span>
               </label>

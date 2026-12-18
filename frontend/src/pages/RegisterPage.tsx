@@ -29,9 +29,9 @@ export function RegisterPage() {
       <div className="auth-side">
         <form className="panel auth-card" onSubmit={onSubmit}>
           <div>
-            <p className="pill">Get started</p>
-            <h1 style={{ marginTop: 10 }}>Create your Rorex account</h1>
-            <p className="lead">The first account becomes an admin automatically.</p>
+            <p className="pill">New adventure</p>
+            <h1 style={{ marginTop: 10 }}>Create your Paul account</h1>
+            <p className="lead">Save your first resume and start tracking applications.</p>
           </div>
           <label className="field">
             Display name

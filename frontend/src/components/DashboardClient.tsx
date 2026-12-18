@@ -12,7 +12,7 @@ import {
   type UpdateApplicationInput,
 } from "@rorex/shared";
 import { FormEvent, lazy, MouseEvent, Suspense, useEffect, useRef, useState } from "react";
-import { Navigate, NavLink, Route, Routes, useNavigate } from "react-router-dom";
+import { Navigate, NavLink, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { historyCsv } from "../lib/historyCsv";
 import {
   api,
@@ -22,6 +22,7 @@ import {
   resumeDownloadFilename,
   type ApplicationEventDto,
 } from "@/lib/api";
+import { PixelIcon } from "@/components/PixelIcon";
 import { BrandLogo } from "@/components/BrandLogo";
 import { AccessibleModal } from "@/components/AccessibleModal";
 import { CalendarEventModal } from "@/components/CalendarEventModal";
@@ -385,6 +386,8 @@ function ProfileSelector({
 
 export function DashboardClient() {
   const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const sidebar = useRef<HTMLElement>(null);
   const [user, setUser] = useState<AuthUser | null>(null);
   const [profiles, setProfiles] = useState<ProfileSummary[]>([]);
   const [selectedProfileIds, setSelectedProfileIds] = useState<string[]>([]);
@@ -414,6 +417,13 @@ export function DashboardClient() {
   const [deletingEventId, setDeletingEventId] = useState<string | null>(null);
   const [boardRefreshToken, setBoardRefreshToken] = useState(0);
   const detailRequestRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    const nav = sidebar.current;
+    if (nav && nav.scrollWidth > nav.clientWidth) {
+      nav.querySelector('[aria-current="page"]')?.scrollIntoView({ block: "nearest", inline: "center" });
+    }
+  }, [pathname, loading]);
 
   function handleAuthError(err: unknown) {
     if (err instanceof Error && "status" in err && err.status === 401) {
@@ -811,7 +821,7 @@ export function DashboardClient() {
       const url = window.URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
-      link.download = `rorex-job-urls-${new Date().toISOString().slice(0, 10)}.txt`;
+      link.download = `paul-job-urls-${new Date().toISOString().slice(0, 10)}.txt`;
       document.body.appendChild(link);
       link.click();
       link.remove();
@@ -840,7 +850,7 @@ export function DashboardClient() {
       const url = window.URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
-      link.download = `rorex-applied-companies-${new Date().toISOString().slice(0, 10)}.txt`;
+      link.download = `paul-applied-companies-${new Date().toISOString().slice(0, 10)}.txt`;
       document.body.appendChild(link);
       link.click();
       link.remove();
@@ -866,7 +876,7 @@ export function DashboardClient() {
         </header>
         <aside className="sidebar" />
         <main className="main">
-          <p className="muted">Loading Rorex dashboard...</p>
+          <p className="muted">Loading Paul dashboard…</p>
         </main>
       </div>
     );
@@ -877,11 +887,6 @@ export function DashboardClient() {
   const isAdmin = user?.role === "admin";
   const managedProfiles = profiles.filter((profile) => selectedProfileIds.includes(profile.id));
   const canEdit = isAdmin || (managedProfiles.length === 1 && managedProfiles[0]?.id === user?.id);
-  const selectedProfilesLabel = !isAdmin
-    ? accountName
-    : selectedProfileIds.length === profiles.length
-      ? "All profiles"
-      : `${selectedProfileIds.length} profile${selectedProfileIds.length === 1 ? "" : "s"}`;
 
   return (
     <div className="shell">
@@ -908,27 +913,27 @@ export function DashboardClient() {
         </button>
       </header>
 
-      <aside className="sidebar">
+      <nav className="sidebar" aria-label="Workspace" ref={sidebar}>
         <p className="section-label">Workspace</p>
         {NAV_ITEMS.map(([key, label, icon, path]) => (
-          <NavLink key={key} className={({ isActive }) => `nav-button ${isActive ? "active" : ""}`} to={path}>
+          <NavLink key={key} title={label} aria-label={label} className={({ isActive }) => `nav-button ${isActive ? "active" : ""}`} to={path}>
             <span className="nav-icon"><AppIcon name={icon} size={17} /></span>
-            <span className="nav-text">{label}</span>
+            <span className="nav-text">{key === "history" ? <><span className="nav-long">Resume </span>History</> : label}</span>
           </NavLink>
         ))}
         {isAdmin ? (
           <div className="sidebar-footer">
-            <NavLink className="nav-button" to="/admin">
+            <NavLink className="nav-button" aria-label="Access control" title="Access control" to="/admin">
               <span className="nav-icon" aria-hidden="true">
                 <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.8">
                   <path d="M12 3 5 6v6c0 4.5 3 6.8 7 8 4-1.2 7-3.5 7-8V6l-7-3Z" />
                 </svg>
               </span>
-              <span className="nav-text">Authorization</span>
+              <span className="nav-text"><span className="nav-long">Access control</span><span className="nav-short">Admin</span></span>
             </NavLink>
           </div>
         ) : null}
-      </aside>
+      </nav>
 
       <main className="main">
         {error ? <p className="error">{error}</p> : null}
@@ -940,7 +945,7 @@ export function DashboardClient() {
             element={
               <Overview
                 stats={stats}
-                userName={selectedProfilesLabel}
+                userName={accountName}
                 openHistory={() => navigate("/dashboard/history")}
                 addApplication={() => {
                   setManualEditor({ mode: "create" });
@@ -1233,7 +1238,7 @@ function Overview({
         <div>
           <span className="page-eyebrow">{todayLabel}</span>
           <h1>Welcome back, {firstName}</h1>
-          <p className="sub">Here’s what is happening with your job search.</p>
+          <p className="sub">Your job search at a glance.</p>
         </div>
         <div className="overview-actions">
           <button className="button secondary" onClick={openHistory}>
@@ -1248,17 +1253,17 @@ function Overview({
       </div>
 
       <div className="kpi-row">
-        <Kpi label="Tracked this week" value={stats.eventsThisWeek} hint={`${stats.eventsToday} tracked today`} icon="calendar" tone="blue" />
-        <Kpi label="Tracked this month" value={stats.eventsThisMonth} hint={`${stats.avgPerDay} daily average`} icon="trend" tone="violet" />
-        <Kpi label="In interviews" value={activeInterviews} hint="Active opportunities" icon="briefcase" tone="amber" />
-        <Kpi label="Offers" value={stats.statusCounts.OFFER} hint="All-time offers" icon="check" tone="green" />
+        <Kpi label="Tracked this week" value={stats.eventsThisWeek} hint={`${stats.eventsToday} tracked today`} icon="calendar" />
+        <Kpi label="Tracked this month" value={stats.eventsThisMonth} hint={`${stats.avgPerDay} daily average`} icon="flag" />
+        <Kpi label="In interviews" value={activeInterviews} hint="Active opportunities" icon="scroll" />
+        <Kpi label="Offers" value={stats.statusCounts.OFFER} hint="All-time offers" icon="trophy" />
       </div>
 
       <section className="panel activity-card">
         <div className="card-head">
           <div>
             <h3>Tracked role activity</h3>
-            <span className="card-subtitle">Every {activityView === "daily" ? "day" : "week"} in the range, with the count on the bar.</span>
+            <span className="card-subtitle">Applications tracked {activityView === "daily" ? "per day" : "per week"}.</span>
           </div>
           <div className="segmented-control" aria-label="Activity range">
             <button
@@ -1424,17 +1429,15 @@ function Kpi({
   value,
   hint,
   icon,
-  tone,
 }: {
   label: string;
   value: number;
   hint?: string;
-  icon: IconName;
-  tone: "blue" | "violet" | "amber" | "green";
+  icon: "calendar" | "flag" | "scroll" | "trophy";
 }) {
   return (
-    <div className={`panel kpi kpi-${tone}`}>
-      <span className="kpi-icon"><AppIcon name={icon} size={19} /></span>
+    <div className="panel kpi">
+      <span className="kpi-icon"><PixelIcon name={icon} size={40} /></span>
       <span className="kpi-copy">
         <span className="kpi-label">{label}</span>
         <span className="kpi-value">{value.toLocaleString()}</span>
@@ -1645,6 +1648,7 @@ function History({
   requestDeleteResumeHistory: (event: ResumeEventDto) => void;
   copyApplicationMaterial: (event: ResumeEventDto, mode: "jd" | "resume" | "pack") => Promise<string>;
 }) {
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const page = filters.page || 1;
   const pageSize = filters.pageSize || 50;
   const from = total ? (page - 1) * pageSize + 1 : 0;
@@ -1654,7 +1658,7 @@ function History({
     <div>
       <div className="page-head">
         <div>
-          <h1>Resume History</h1>
+          <h1><PixelIcon name="scroll" size={40} />Resume History</h1>
           <p className="sub">
             {total.toLocaleString()} synced downloads{savedFilters.length ? ` · ${savedFilters.length} saved filters` : ""}
           </p>
@@ -1671,7 +1675,7 @@ function History({
                 {saved.name}
               </button>
             ))}
-            <input className="input" style={{ width: 140 }} name="name" placeholder="Save filter as..." required />
+            <input className="input" aria-label="Saved filter name" style={{ width: 140 }} name="name" placeholder="Save filter as..." required />
             <button className="button secondary compact" type="submit">
               Save
             </button>
@@ -1715,7 +1719,10 @@ function History({
 
       <div className="history-table-only">
         <section className="panel">
-          <form className="toolbar" onSubmit={applyFilters}>
+          <form className={filtersOpen ? "toolbar expanded" : "toolbar"} onSubmit={applyFilters}>
+            <button className="button secondary filters-toggle" type="button" aria-expanded={filtersOpen} onClick={() => setFiltersOpen(!filtersOpen)}>
+              {filtersOpen ? "Less" : "Filters"} {filtersOpen ? "−" : "+"}
+            </button>
             <label className="field">
               Keyword
               <input className="input" placeholder="Words (space-separated), any field..." value={filters.q || ""} onChange={(event) => setFilters({ ...filters, q: event.target.value })} />
@@ -1777,11 +1784,11 @@ function History({
             <button className="button secondary" type="button" disabled={exportingCsv} onClick={() => void exportHistoryCsv()}>
               {exportingCsv ? "Exporting…" : "Export CSV"}
             </button>
-            <button className="button secondary" type="button" disabled={exportingUrls} onClick={() => void exportSearchedJobUrls()}>
+            <button className="button secondary extract" type="button" disabled={exportingUrls} onClick={() => void exportSearchedJobUrls()}>
               {exportingUrls ? "Extracting…" : "Extract URLs"}
             </button>
             <button
-              className="button secondary"
+              className="button secondary extract"
               type="button"
               disabled={exportingCompanies}
               title="Download unique company names with an applied or later status. Other history filters still apply."
@@ -1903,6 +1910,7 @@ function History({
 function StatusSelect({ value, onChange }: { value: ApplicationStatus; onChange: (status: ApplicationStatus) => void }) {
   return (
     <select
+      aria-label="Application status"
       className={`status-select ${STATUS_CLASS[value]}`}
       value={value}
       onChange={(event) => {
@@ -2656,7 +2664,7 @@ function ExtensionSetup({
     <div>
       <div className="page-head">
         <div>
-          <h1>Extension Setup</h1>
+          <h1><PixelIcon name="plug" size={40} />Extension Setup</h1>
           <p className="sub">
             Use API URL <strong className="mono">{API_URL}</strong> in the extension settings.
             {profiles.length === 1 ? <> Tokens belong to {profileLabel(profiles[0]!)}.</> : null}
@@ -2785,7 +2793,7 @@ function Settings({
     <div>
       <div className="page-head">
         <div>
-          <h1>Settings</h1>
+          <h1><PixelIcon name="gear" size={40} />Settings</h1>
           <p className="sub">Account and workspace configuration.</p>
         </div>
       </div>
