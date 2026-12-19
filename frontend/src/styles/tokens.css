@@ -1,0 +1,230 @@
+/* Design tokens — an office-style palette with light and dark themes. */
+
+:root {
+  --font: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-display: "Segoe UI Variable Display", "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: "Cascadia Mono", "Cascadia Code", Consolas, "SFMono-Regular", Menlo, monospace;
+
+  --fs-100: 10px;
+  --fs-200: 12px;
+  --fs-300: 14px;
+  --fs-400: 16px;
+  --fs-500: 20px;
+  --fs-600: 24px;
+  --fs-700: 28px;
+  --fs-800: 32px;
+  --fs-900: 40px;
+
+  --radius-sm: 2px;
+  --radius: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 12px;
+  --radius-pill: 999px;
+
+  --header-h: 48px;
+  --nav-w: 232px;
+  --nav-w-collapsed: 52px;
+  --ease: cubic-bezier(0.33, 0, 0.67, 1);
+  --ease-out: cubic-bezier(0.1, 0.9, 0.2, 1);
+  --dur-fast: 100ms;
+  --dur: 200ms;
+}
+
+:root,
+[data-theme="light"] {
+  color-scheme: light;
+
+  --bg-app: #f5f5f5;
+  --bg-canvas: #fafafa;
+  --surface: #ffffff;
+  --surface-2: #fafafa;
+  --surface-3: #f5f5f5;
+  --surface-hover: #f5f5f5;
+  --surface-pressed: #e0e0e0;
+  --surface-selected: #ebf3fc;
+  --surface-selected-hover: #cfe4fa;
+  --surface-inverted: #292929;
+
+  --border: #e0e0e0;
+  --border-subtle: #ebebeb;
+  --border-strong: #d1d1d1;
+  --border-input: #d1d1d1;
+  --border-input-bottom: #616161;
+
+  --text: #242424;
+  --text-2: #424242;
+  --text-3: #616161;
+  --text-4: #707070;
+  --text-disabled: #bdbdbd;
+  --text-on-brand: #ffffff;
+  --text-link: #115ea3;
+
+  --brand: #0f6cbd;
+  --brand-hover: #115ea3;
+  --brand-pressed: #0c3b5e;
+  --brand-fg: #0f6cbd;
+  --brand-tint: #ebf3fc;
+  --brand-tint-2: #cfe4fa;
+  --brand-stroke: #96c6fa;
+
+  --header-bg: #0f6cbd;
+  --header-fg: #ffffff;
+  --header-hover: rgba(255, 255, 255, 0.12);
+  --header-pressed: rgba(255, 255, 255, 0.2);
+  --header-search-bg: rgba(255, 255, 255, 0.92);
+  --header-search-fg: #242424;
+
+  --success: #107c10;
+  --success-bg: #f1faf1;
+  --success-border: #9fd89f;
+  --warning: #8a3707;
+  --warning-icon: #bc4b09;
+  --warning-bg: #fff9f5;
+  --warning-border: #fdcfb4;
+  --danger: #c50f1f;
+  --danger-hover: #b10e1c;
+  --danger-bg: #fdf3f4;
+  --danger-border: #eeacb2;
+  --info-bg: #f5f5f5;
+  --info-border: #e0e0e0;
+
+  --shadow-2: 0 0 2px rgba(0, 0, 0, 0.12), 0 1px 2px rgba(0, 0, 0, 0.14);
+  --shadow-4: 0 0 2px rgba(0, 0, 0, 0.12), 0 2px 4px rgba(0, 0, 0, 0.14);
+  --shadow-8: 0 0 2px rgba(0, 0, 0, 0.12), 0 4px 8px rgba(0, 0, 0, 0.14);
+  --shadow-16: 0 0 2px rgba(0, 0, 0, 0.12), 0 8px 16px rgba(0, 0, 0, 0.14);
+  --shadow-28: 0 0 8px rgba(0, 0, 0, 0.12), 0 14px 28px rgba(0, 0, 0, 0.14);
+  --shadow-64: 0 0 8px rgba(0, 0, 0, 0.12), 0 32px 64px rgba(0, 0, 0, 0.14);
+  --scrim: rgba(0, 0, 0, 0.4);
+  --focus: #000000;
+  --focus-inner: #ffffff;
+
+  /* Application status colors: background, foreground, solid */
+  --st-tailored-bg: #f0f0f0;   --st-tailored-fg: #424242;   --st-tailored: #8a8886;
+  --st-applied-bg: #ebf3fc;    --st-applied-fg: #0f548c;    --st-applied: #0f6cbd;
+  --st-screening-bg: #e6f7f7;  --st-screening-fg: #00666d;  --st-screening: #038387;
+  --st-hr-call-bg: #f2ecf9;    --st-hr-call-fg: #4f2f8f;    --st-hr-call: #7160e8;
+  --st-technical-bg: #fef6e8;  --st-technical-fg: #8a4b00;  --st-technical: #da7b0a;
+  --st-final-bg: #fbeff5;      --st-final-fg: #8c1c5b;      --st-final: #c239b3;
+  --st-offer-bg: #f1faf1;      --st-offer-fg: #0e700e;      --st-offer: #107c10;
+  --st-rejected-bg: #fdf3f4;   --st-rejected-fg: #a80000;   --st-rejected: #d13438;
+  --st-ghosted-bg: #f3f2f1;    --st-ghosted-fg: #605e5c;    --st-ghosted: #a19f9d;
+  --st-withdrawn-bg: #f6f0eb;  --st-withdrawn-fg: #6f4a2c;  --st-withdrawn: #8e562e;
+  --st-custom-bg: #ebf3fc;     --st-custom-fg: #0f548c;     --st-custom: #4f6bed;
+
+  --tone-blue-bg: #ebf3fc;   --tone-blue-fg: #0f6cbd;
+  --tone-teal-bg: #e6f7f7;   --tone-teal-fg: #00666d;
+  --tone-purple-bg: #f2ecf9; --tone-purple-fg: #5c2e91;
+  --tone-green-bg: #f1faf1;  --tone-green-fg: #0e700e;
+  --tone-orange-bg: #fef6e8; --tone-orange-fg: #8a4b00;
+  --tone-pink-bg: #fbeff5;   --tone-pink-fg: #8c1c5b;
+  --tone-red-bg: #fdf3f4;    --tone-red-fg: #a80000;
+  --tone-steel-bg: #eef2f5;  --tone-steel-fg: #394f62;
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  --bg-app: #1f1f1f;
+  --bg-canvas: #141414;
+  --surface: #292929;
+  --surface-2: #242424;
+  --surface-3: #1f1f1f;
+  --surface-hover: #333333;
+  --surface-pressed: #1a1a1a;
+  --surface-selected: #0e2a44;
+  --surface-selected-hover: #103a5f;
+  --surface-inverted: #f5f5f5;
+
+  --border: #3d3d3d;
+  --border-subtle: #333333;
+  --border-strong: #525252;
+  --border-input: #525252;
+  --border-input-bottom: #adadad;
+
+  --text: #ffffff;
+  --text-2: #d6d6d6;
+  --text-3: #adadad;
+  --text-4: #999999;
+  --text-disabled: #5c5c5c;
+  --text-on-brand: #ffffff;
+  --text-link: #479ef5;
+
+  --brand: #115ea3;
+  --brand-hover: #0f6cbd;
+  --brand-pressed: #0c3b5e;
+  --brand-fg: #479ef5;
+  --brand-tint: #082338;
+  --brand-tint-2: #0c3b5e;
+  --brand-stroke: #2886de;
+
+  --header-bg: #141414;
+  --header-fg: #ffffff;
+  --header-hover: rgba(255, 255, 255, 0.08);
+  --header-pressed: rgba(255, 255, 255, 0.14);
+  --header-search-bg: #2e2e2e;
+  --header-search-fg: #ffffff;
+
+  --success: #54b054;
+  --success-bg: #052505;
+  --success-border: #107c10;
+  --warning: #faa06b;
+  --warning-icon: #f98845;
+  --warning-bg: #411200;
+  --warning-border: #8a3707;
+  --danger: #dc626d;
+  --danger-hover: #e37d86;
+  --danger-bg: #3b0509;
+  --danger-border: #a80000;
+  --info-bg: #2e2e2e;
+  --info-border: #3d3d3d;
+
+  --shadow-2: 0 0 2px rgba(0, 0, 0, 0.24), 0 1px 2px rgba(0, 0, 0, 0.28);
+  --shadow-4: 0 0 2px rgba(0, 0, 0, 0.24), 0 2px 4px rgba(0, 0, 0, 0.28);
+  --shadow-8: 0 0 2px rgba(0, 0, 0, 0.24), 0 4px 8px rgba(0, 0, 0, 0.28);
+  --shadow-16: 0 0 2px rgba(0, 0, 0, 0.24), 0 8px 16px rgba(0, 0, 0, 0.28);
+  --shadow-28: 0 0 8px rgba(0, 0, 0, 0.24), 0 14px 28px rgba(0, 0, 0, 0.28);
+  --shadow-64: 0 0 8px rgba(0, 0, 0, 0.24), 0 32px 64px rgba(0, 0, 0, 0.28);
+  --scrim: rgba(0, 0, 0, 0.6);
+  --focus: #ffffff;
+  --focus-inner: #000000;
+
+  --st-tailored-bg: #333333;   --st-tailored-fg: #d6d6d6;   --st-tailored: #8a8886;
+  --st-applied-bg: #082338;    --st-applied-fg: #77b7f7;    --st-applied: #2886de;
+  --st-screening-bg: #002b2e;  --st-screening-fg: #4bc6ca;  --st-screening: #00a5af;
+  --st-hr-call-bg: #251b3f;    --st-hr-call-fg: #b9a7ff;    --st-hr-call: #8f7cf2;
+  --st-technical-bg: #3a2300;  --st-technical-fg: #fab76b;  --st-technical: #e8912a;
+  --st-final-bg: #3b0d2a;      --st-final-fg: #ee8ed8;      --st-final: #d55ac9;
+  --st-offer-bg: #052505;      --st-offer-fg: #7fd17f;      --st-offer: #3fa23f;
+  --st-rejected-bg: #3b0509;   --st-rejected-fg: #ee8a90;   --st-rejected: #dc626d;
+  --st-ghosted-bg: #303030;    --st-ghosted-fg: #b3b0ad;    --st-ghosted: #8a8886;
+  --st-withdrawn-bg: #33241a;  --st-withdrawn-fg: #d9ad8a;  --st-withdrawn: #b07a4f;
+  --st-custom-bg: #1b2552;     --st-custom-fg: #a3b5ff;     --st-custom: #6f86f5;
+
+  --tone-blue-bg: #082338;   --tone-blue-fg: #77b7f7;
+  --tone-teal-bg: #002b2e;   --tone-teal-fg: #4bc6ca;
+  --tone-purple-bg: #251b3f; --tone-purple-fg: #b9a7ff;
+  --tone-green-bg: #052505;  --tone-green-fg: #7fd17f;
+  --tone-orange-bg: #3a2300; --tone-orange-fg: #fab76b;
+  --tone-pink-bg: #3b0d2a;   --tone-pink-fg: #ee8ed8;
+  --tone-red-bg: #3b0509;    --tone-red-fg: #ee8a90;
+  --tone-steel-bg: #26313b;  --tone-steel-fg: #a9c0d3;
+}
+
+/* Map each status tone to a shared set of variables. */
+.tone-tailored  { --tone-bg: var(--st-tailored-bg);  --tone-fg: var(--st-tailored-fg);  --tone: var(--st-tailored); }
+.tone-applied   { --tone-bg: var(--st-applied-bg);   --tone-fg: var(--st-applied-fg);   --tone: var(--st-applied); }
+.tone-screening { --tone-bg: var(--st-screening-bg); --tone-fg: var(--st-screening-fg); --tone: var(--st-screening); }
+.tone-hr-call   { --tone-bg: var(--st-hr-call-bg);   --tone-fg: var(--st-hr-call-fg);   --tone: var(--st-hr-call); }
+.tone-technical { --tone-bg: var(--st-technical-bg); --tone-fg: var(--st-technical-fg); --tone: var(--st-technical); }
+.tone-final     { --tone-bg: var(--st-final-bg);     --tone-fg: var(--st-final-fg);     --tone: var(--st-final); }
+.tone-offer     { --tone-bg: var(--st-offer-bg);     --tone-fg: var(--st-offer-fg);     --tone: var(--st-offer); }
+.tone-rejected  { --tone-bg: var(--st-rejected-bg);  --tone-fg: var(--st-rejected-fg);  --tone: var(--st-rejected); }
+.tone-ghosted   { --tone-bg: var(--st-ghosted-bg);   --tone-fg: var(--st-ghosted-fg);   --tone: var(--st-ghosted); }
+.tone-withdrawn { --tone-bg: var(--st-withdrawn-bg); --tone-fg: var(--st-withdrawn-fg); --tone: var(--st-withdrawn); }
+.tone-custom    { --tone-bg: var(--st-custom-bg);    --tone-fg: var(--st-custom-fg);    --tone: var(--st-custom); }
+
+.tone-bg-blue   { background: var(--tone-blue-bg);   color: var(--tone-blue-fg); }
+.tone-bg-teal   { background: var(--tone-teal-bg);   color: var(--tone-teal-fg); }
+.tone-bg-purple { background: var(--tone-purple-bg); color: var(--tone-purple-fg); }
+.tone-bg-green  { background: var(--tone-green-bg);  color: var(--tone-green-fg); }

@@ -1,7 +1,8 @@
 import { type FormEvent, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { register } from "@/lib/api";
-import { AuthHero } from "@/components/AuthHero";
+import { MessageBar } from "@/ui/common";
+import { AuthCard } from "./AuthLayout";
 
 export function RegisterPage() {
   const navigate = useNavigate();
@@ -24,36 +25,30 @@ export function RegisterPage() {
   }
 
   return (
-    <div className="auth-layout">
-      <AuthHero />
-      <div className="auth-side">
-        <form className="panel auth-card" onSubmit={onSubmit}>
-          <div>
-            <p className="pill">New adventure</p>
-            <h1 style={{ marginTop: 10 }}>Create your Paul account</h1>
-            <p className="lead">Save your first resume and start tracking applications.</p>
-          </div>
-          <label className="field">
-            Display name
-            <input className="input" name="displayName" autoComplete="name" placeholder="Optional" />
-          </label>
-          <label className="field">
-            Email
-            <input className="input" name="email" type="email" required autoComplete="email" placeholder="you@example.com" />
-          </label>
-          <label className="field">
-            Password
-            <input className="input" name="password" type="password" required minLength={8} autoComplete="new-password" placeholder="At least 8 characters" />
-          </label>
-          {error ? <p className="error" style={{ marginBottom: 0 }}>{error}</p> : null}
-          <button className="button" disabled={loading} type="submit">
-            {loading ? "Creating..." : "Create account"}
-          </button>
-          <p className="muted" style={{ fontSize: 12.5 }}>
-            Already have an account? <Link to="/login">Sign in</Link>
-          </p>
-        </form>
-      </div>
-    </div>
+    <AuthCard
+      title="Create your account"
+      subtitle="Start keeping every resume, application and interview in one place."
+      footer={<>Already have an account? <Link to="/login">Sign in</Link></>}
+    >
+      <form className="auth-form" onSubmit={(event) => void onSubmit(event)}>
+        <label className="field">
+          <span className="field-label">Name <span className="muted-text">(optional)</span></span>
+          <input className="input input-lg" name="displayName" autoComplete="name" autoFocus />
+        </label>
+        <label className="field">
+          <span className="field-label">Email</span>
+          <input className="input input-lg" name="email" type="email" required autoComplete="email" placeholder="you@example.com" />
+        </label>
+        <label className="field">
+          <span className="field-label">Password</span>
+          <input className="input input-lg" name="password" type="password" required minLength={8} autoComplete="new-password" />
+          <span className="field-hint">At least 8 characters.</span>
+        </label>
+        {error ? <MessageBar tone="error">{error}</MessageBar> : null}
+        <button className="btn btn-primary btn-lg btn-block" disabled={loading} type="submit">
+          {loading ? "Creating account…" : "Create account"}
+        </button>
+      </form>
+    </AuthCard>
   );
 }

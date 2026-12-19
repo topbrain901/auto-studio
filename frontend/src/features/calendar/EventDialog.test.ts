@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { toCalendarInputValue } from "./CalendarEventModal";
+import { toCalendarInputValue } from "./EventDialog";
 
 describe("calendar event form helpers", () => {
   it("formats timed values for datetime-local inputs", () => {

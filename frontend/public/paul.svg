@@ -1,8 +1,12 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" shape-rendering="crispEdges">
-  <path fill="#ffb448" d="M12 2h6v2h-4v3h-2v4h-1v6h2v3h3v2h4v1h5v-2h4v3h-2v2h-2v2h-4v2H11v-2H7v-2H5v-3H3v-4H2v-8h2V8h2V6h3V4h3z"/>
-  <path fill="#ffde7d" d="M12 2h6v2h-4v3h-2v4h-1v6h2v3h3v2h4v1h5v-2h4v2h-3v2h-5v2H11v-2H7v-2H5v-4H3v-8h1V8h2V6h3V4h3z"/>
-  <path fill="#fff7cb" d="M12 2h6v2h-5v2H9v3H7v3H5v6H2v-7h2V8h2V6h3V4h3z"/>
-  <path fill="#fff1ad" d="M22 3h2v4h2v2h4v2h-4v2h-2v4h-2v-4h-2v-2h-4V9h4V7h2z"/>
-  <path fill="#fff" d="M22 8h2v4h-2z"/>
-  <path fill="#bbabff" d="M29 1h2v2h-2zM16 16h2v2h-2zM28 17h2v2h-2z"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2b88d8"/>
+      <stop offset="1" stop-color="#0f548c"/>
+    </linearGradient>
+  </defs>
+  <rect width="32" height="32" rx="7" fill="url(#g)"/>
+  <path d="M10 7.5h7.2a6 6 0 0 1 0 12H13.6V25H10z" fill="#fff"/>
+  <path d="M13.6 11v5h3.5a2.5 2.5 0 0 0 0-5z" fill="#1a6fb5"/>
+  <path d="m17.5 22.4 2.3 2.3 4.7-4.9" fill="none" stroke="#9fd8ff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>
