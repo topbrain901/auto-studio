@@ -1,12 +1,47 @@
-node_modules
-.next
-dist
-backend/public
-coverage
-.env
-.env.local
-.env.*.local
-*.log
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+build/
+out/
+.next/
+.vite/
+backend/public/
 *.tsbuildinfo
+
+# Test coverage
+coverage/
+
+# Environment variables and secrets (keep .env.example committed)
+.env
+.env.*
+!.env.example
+*.local
+*Credentials*.txt
+*.pem
+*.key
+
+# Logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Deployment tooling
+.vercel/
 Dockerfile.local
-.cursor
+
+# Editors and tools
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.cursor/
+.claude/settings.local.json
+*.swp
+
+# OS files
+.DS_Store
+Thumbs.db
+desktop.ini
