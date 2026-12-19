@@ -81,7 +81,7 @@ function resumeEvent(status: "TAILORED" | "APPLIED" | "SCREENING", appliedAt: Da
     appliedAt,
     statusUpdatedAt: timestamp,
     notes: null,
-    resumeFilename: "Acme_Engineer_Jared Michael Blatt.docx",
+    resumeFilename: "Acme_Engineer.docx",
     downloadId: null,
     sourceEvent: "tailored_resume_downloaded",
     extractedCompanyName: "Acme",
@@ -137,7 +137,7 @@ describe("extension resume status lifecycle", () => {
       sourceEvent: "jerry_tailored_resume",
       status: "TAILORED",
       appliedAt: null,
-      resumeFilename: "Acme_Engineer_Jared Michael Blatt.docx",
+      resumeFilename: "Acme_Engineer.docx",
     });
     expect(operation.create.statusUpdatedAt).toBeInstanceOf(Date);
     expect(operation.update).not.toHaveProperty("status");
@@ -150,7 +150,7 @@ describe("extension resume status lifecycle", () => {
     mocks.tailoredResumeEvent.upsert.mockResolvedValue({
       ...resumeEvent("TAILORED"),
       sourceEvent: "cgg_autobid_submitted",
-      resumeFilename: "Acme_Engineer_Jared Michael Blatt.pdf",
+      resumeFilename: "Acme_Engineer.pdf",
       resumeFileSize: 12,
       resumeMimeType: "application/pdf",
     });
@@ -210,7 +210,7 @@ describe("extension resume status lifecycle", () => {
     const updatedWinner = {
       ...resumeEvent("APPLIED", originalAppliedAt),
       jobDescription: "Caller JD",
-      resumeFilename: "Acme_Engineer_Jared Michael Blatt.pdf",
+      resumeFilename: "Acme_Engineer.pdf",
       sourceEvent: "jerry_tailored_resume",
       resumeFileSize: 6,
       resumeMimeType: "application/pdf",
@@ -259,7 +259,7 @@ describe("extension resume status lifecycle", () => {
       where: { id: "event-1" },
       data: expect.objectContaining({
         jobDescription: "Caller JD",
-        resumeFilename: "Acme_Engineer_Jared Michael Blatt.pdf",
+        resumeFilename: "Acme_Engineer.pdf",
         sourceEvent: "jerry_tailored_resume",
         resumeFile: Buffer.from("resume"),
         resumeFileSize: 6,
@@ -281,7 +281,7 @@ describe("extension resume status lifecycle", () => {
         id: "event-1",
         status: "APPLIED",
         appliedAt: originalAppliedAt.toISOString(),
-        resumeFilename: "Acme_Engineer_Jared Michael Blatt.pdf",
+        resumeFilename: "Acme_Engineer.pdf",
         sourceEvent: "jerry_tailored_resume",
         hasResumeFile: true,
         hasJdScreenshot: true,
@@ -309,7 +309,7 @@ describe("extension resume status lifecycle", () => {
     expect(operation.update).not.toHaveProperty("status");
     expect(operation.update).not.toHaveProperty("appliedAt");
     expect(operation.update.resumeFilename).toBe(
-      "Acme_Engineer_Jared Michael Blatt.docx",
+      "Acme_Engineer.docx",
     );
     expect(mocks.syncBoardItemToApplicationStatus).toHaveBeenCalledWith(
       "user-1",
@@ -472,7 +472,7 @@ describe("extension resume status lifecycle", () => {
       ...resumeEvent("APPLIED", new Date()),
       companyName: "Acme Corp",
       jobTitle: "Senior Engineer",
-      resumeFilename: "Acme Corp_Senior Engineer_Jared Michael Blatt.docx",
+      resumeFilename: "Acme Corp_Senior Engineer.docx",
     });
 
     await request(createTestApp())
@@ -490,7 +490,7 @@ describe("extension resume status lifecycle", () => {
       .expect(201);
 
     expect(mocks.tailoredResumeEvent.create.mock.calls[0]![0].data).toMatchObject({
-      resumeFilename: "Acme Corp_Senior Engineer_Jared Michael Blatt.docx",
+      resumeFilename: "Acme Corp_Senior Engineer.docx",
       resumeMimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     });
 
@@ -507,7 +507,7 @@ describe("extension resume status lifecycle", () => {
       ...resumeEvent("APPLIED", new Date()),
       companyName: "Acme",
       jobTitle: "Staff Engineer",
-      resumeFilename: "Acme_Staff Engineer_Jared Michael Blatt.pdf",
+      resumeFilename: "Acme_Staff Engineer.pdf",
       resumeMimeType: "application/pdf",
       resumeFileSize: 3,
     });
@@ -526,7 +526,7 @@ describe("extension resume status lifecycle", () => {
       .expect(200);
 
     expect(mocks.tailoredResumeEvent.update.mock.calls[0]![0].data).toMatchObject({
-      resumeFilename: "Acme_Staff Engineer_Jared Michael Blatt.pdf",
+      resumeFilename: "Acme_Staff Engineer.pdf",
       resumeMimeType: "application/pdf",
       resumeFile: Buffer.from("pdf"),
     });
@@ -550,7 +550,7 @@ describe("extension resume status lifecycle", () => {
       .expect(200);
 
     expect(mocks.tailoredResumeEvent.update.mock.calls[0]![0].data.resumeFilename).toBe(
-      "Acme_Engineer_Jared Michael Blatt.docx",
+      "Acme_Engineer.docx",
     );
     expect(mocks.tailoredResumeEvent.update.mock.calls[0]![0].data).not.toHaveProperty(
       "resumeMimeType",
@@ -577,14 +577,14 @@ describe("extension resume status lifecycle", () => {
       .expect(200)
       .expect("Content-Type", /application\/pdf/);
 
-    const canonical = "Acme_Senior Engineer_Jared Michael Blatt.pdf";
+    const canonical = "Acme_Senior Engineer.pdf";
     expect(mocks.tailoredResumeEvent.update).toHaveBeenCalledWith({
       where: { id: "event-1" },
       data: { resumeFilename: canonical },
     });
     expect(response.headers["content-disposition"]).toContain(`filename="${canonical}"`);
     expect(response.headers["content-disposition"]).toContain(
-      "filename*=UTF-8''Acme_Senior%20Engineer_Jared%20Michael%20Blatt.pdf",
+      "filename*=UTF-8''Acme_Senior%20Engineer.pdf",
     );
     expect(response.headers["content-disposition"]).not.toContain("%2520");
   });
@@ -597,7 +597,7 @@ describe("extension resume status lifecycle", () => {
       jobTitle: "Senior Software Engineer",
       extractedCompanyName: "",
       extractedJobTitle: "",
-      resumeFilename: "Machinify_Senior Software Engineer_Jared Michael Blatt.docx",
+      resumeFilename: "Machinify_Senior Software Engineer.docx",
       resumeJson: null,
       resumeFile: Buffer.from("%PDF-1.7\nresume"),
       resumeMimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -610,7 +610,7 @@ describe("extension resume status lifecycle", () => {
       .expect(200)
       .expect("Content-Type", /application\/pdf/);
 
-    const canonical = "Machinify_Senior Software Engineer_Jared Michael Blatt.pdf";
+    const canonical = "Machinify_Senior Software Engineer.pdf";
     expect(response.headers["content-disposition"]).toContain(`filename="${canonical}"`);
     expect(mocks.tailoredResumeEvent.update).toHaveBeenCalledWith({
       where: { id: "event-1" },

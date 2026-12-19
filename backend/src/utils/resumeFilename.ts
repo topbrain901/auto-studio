@@ -6,7 +6,6 @@ export type ResumeExtension = "pdf" | "docx";
 
 const MAX_DECODE_PASSES = 4;
 const MAX_FILENAME_LENGTH = 240;
-const CANONICAL_SUFFIX = "_Jared Michael Blatt";
 
 export function safelyDecodeUriRepeatedly(value: string, maxPasses = MAX_DECODE_PASSES) {
   let decoded = String(value ?? "");
@@ -98,7 +97,7 @@ export function canonicalResumeFilename(input: {
   sourceFilenames?: Array<string | null | undefined>;
 }) {
   const extension = detectResumeExtension(input.mimeType, ...(input.sourceFilenames || []));
-  const reservedLength = CANONICAL_SUFFIX.length + extension.length + 3;
+  const reservedLength = extension.length + 1;
   const available = MAX_FILENAME_LENGTH - reservedLength;
   const company = sanitizeResumeFilenameSegment(input.companyName || "") || "Company";
   const title = sanitizeResumeFilenameSegment(input.jobTitle || "") || "Role";
@@ -111,7 +110,7 @@ export function canonicalResumeFilename(input: {
   const safeCompany = company.slice(0, companyLimit).trim().replace(/[ .]+$/g, "") || "Company";
   const safeTitle = title.slice(0, titleLimit).trim().replace(/[ .]+$/g, "") || "Role";
 
-  return `${safeCompany}_${safeTitle}${CANONICAL_SUFFIX}.${extension}`;
+  return `${safeCompany}_${safeTitle}.${extension}`;
 }
 
 export function resumeFilenameIdentity(filename: string) {

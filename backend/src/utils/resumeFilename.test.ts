@@ -28,7 +28,7 @@ describe("canonical resume filenames", () => {
       companyName: "../Acme:<Corp>\u0000",
       jobTitle: "Platform/Cloud? Engineer",
       sourceFilenames: ["C:\\fake\\resume.PDF"],
-    })).toBe("AcmeCorp_Platform Cloud Engineer_Jared Michael Blatt.pdf");
+    })).toBe("AcmeCorp_Platform Cloud Engineer.pdf");
   });
 
   it("identifies PDF and DOCX payloads from their file headers", () => {
@@ -57,8 +57,8 @@ describe("canonical resume filenames", () => {
       mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     });
 
-    expect(pdf).toBe("Acme_Senior Engineer_Jared Michael Blatt.pdf");
-    expect(docx).toBe("Acme_Senior Engineer_Jared Michael Blatt.docx");
+    expect(pdf).toBe("Acme_Senior Engineer.pdf");
+    expect(docx).toBe("Acme_Senior Engineer.docx");
     expect(resumeFilenameIdentity(pdf)).toBe(resumeFilenameIdentity(docx));
   });
 
@@ -67,13 +67,13 @@ describe("canonical resume filenames", () => {
       companyName: "Acme%2520Corp",
       jobTitle: "Senior%20Engineer",
       mimeType: "application/pdf",
-    })).toBe("Acme Corp_Senior Engineer_Jared Michael Blatt.pdf");
+    })).toBe("Acme Corp_Senior Engineer.pdf");
 
     expect(canonicalResumeFilename({
       companyName: "Ａｃｍｅ",
       jobTitle: "Senior Engineer",
       mimeType: "application/pdf",
-    })).toBe("Acme_Senior Engineer_Jared Michael Blatt.pdf");
+    })).toBe("Acme_Senior Engineer.pdf");
   });
 
   it("caps canonical names and emits literal-space Content-Disposition safely", () => {
@@ -83,16 +83,16 @@ describe("canonical resume filenames", () => {
       mimeType: "application/pdf",
     });
     expect(filename).toBe(
-      `${"A".repeat(80)}_${"B".repeat(80)}_Jared Michael Blatt.pdf`,
+      `${"A".repeat(80)}_${"B".repeat(80)}.pdf`,
     );
     expect(filename.length).toBeLessThanOrEqual(240);
 
     const disposition = contentDispositionAttachment(
-      "Acme_Senior Engineer_Jared Michael Blatt.pdf",
+      "Acme_Senior Engineer.pdf",
     );
-    expect(disposition).toContain('filename="Acme_Senior Engineer_Jared Michael Blatt.pdf"');
+    expect(disposition).toContain('filename="Acme_Senior Engineer.pdf"');
     expect(disposition).toContain(
-      "filename*=UTF-8''Acme_Senior%20Engineer_Jared%20Michael%20Blatt.pdf",
+      "filename*=UTF-8''Acme_Senior%20Engineer.pdf",
     );
     expect(disposition).not.toContain("%2520");
   });

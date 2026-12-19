@@ -64,7 +64,7 @@ describe("application statuses", () => {
 describe("resumeDownloadEventSchema", () => {
   it("accepts extension metadata and applies defaults", () => {
     const parsed = resumeDownloadEventSchema.parse({
-      resumeFilename: "Jared Michael Blatt_Acme_Senior Engineer.docx",
+      resumeFilename: "Acme_Senior Engineer.docx",
       idempotencyKey: "tailor:abc123",
       companyName: "Acme",
       jobTitle: "Senior Engineer",
@@ -77,7 +77,7 @@ describe("resumeDownloadEventSchema", () => {
 
   it("accepts Jerry tailored-resume events", () => {
     const parsed = resumeDownloadEventSchema.parse({
-      resumeFilename: "Jared Michael Blatt_Acme_Senior Engineer.docx",
+      resumeFilename: "Acme_Senior Engineer.docx",
       idempotencyKey: "tailor:jerry-abc123",
       sourceEvent: "jerry_tailored_resume",
     });
@@ -97,10 +97,10 @@ describe("resumeDownloadEventSchema", () => {
 
   it("accepts an optional resume file payload", () => {
     const parsed = resumeDownloadEventSchema.parse({
-      resumeFilename: "Jared Michael Blatt_Acme_Senior Engineer.docx",
+      resumeFilename: "Acme_Senior Engineer.docx",
       idempotencyKey: "tailor:abc123",
       resumeFile: {
-        filename: "Jared Michael Blatt_Acme_Senior Engineer.docx",
+        filename: "Acme_Senior Engineer.docx",
         mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         base64: "UEsDBA==",
       },

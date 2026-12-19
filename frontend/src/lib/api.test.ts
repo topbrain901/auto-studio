@@ -51,17 +51,17 @@ describe("resume download filenames", () => {
     expect(resumeDownloadFilename({
       headerFilename: "",
       blobType: "application/pdf",
-      storedFilename: "Machinify_Senior Software Engineer_Jared Michael Blatt.docx",
+      storedFilename: "Machinify_Senior Software Engineer.docx",
       storedMimeType: "application/pdf",
-    })).toBe("Machinify_Senior Software Engineer_Jared Michael Blatt.pdf");
+    })).toBe("Machinify_Senior Software Engineer.pdf");
   });
 
   it("uses the server filename when its extension already matches the file", () => {
     expect(resumeDownloadFilename({
-      headerFilename: "Acme_Senior Engineer_Jared Michael Blatt.pdf",
+      headerFilename: "Acme_Senior Engineer.pdf",
       blobType: "application/pdf",
       storedFilename: "legacy.docx",
       storedMimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-    })).toBe("Acme_Senior Engineer_Jared Michael Blatt.pdf");
+    })).toBe("Acme_Senior Engineer.pdf");
   });
 });
