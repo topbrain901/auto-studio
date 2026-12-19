@@ -3,10 +3,21 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#0b0d21" />
-    <meta name="description" content="Keep track of tailored resumes, job applications and upcoming interviews with Paul." />
+    <meta name="theme-color" content="#0f6cbd" />
+    <meta name="description" content="Paul keeps your tailored resumes, job applications and interviews organized in one workspace." />
     <link rel="icon" type="image/svg+xml" href="/paul.svg" />
     <title>Paul — Job Application Tracker</title>
+    <script>
+      (function () {
+        var theme = "light";
+        try {
+          var stored = localStorage.getItem("paul_theme");
+          if (stored === "dark" || (stored !== "light" && window.matchMedia("(prefers-color-scheme: dark)").matches)) theme = "dark";
+        } catch (error) {}
+        document.documentElement.dataset.theme = theme;
+        document.documentElement.style.colorScheme = theme;
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>
